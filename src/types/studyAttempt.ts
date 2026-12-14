@@ -41,4 +41,6 @@ export interface StudyAttempt {
   progress: QuestionProgress[];
   result?: StudyResult;
   questionSnapshot?: Question[];
+  // 오답 다시 풀기의 원본 attempt id. 없으면 전체 풀이.
+  retryOf?: string;
 }

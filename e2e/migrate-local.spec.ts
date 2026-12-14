@@ -41,5 +41,5 @@ test("업그레이드 전 IndexedDB 기록이 첫 로그인 때 올라가 기록
   await expect(page).toHaveURL(/\/folders/);
 
   await page.goto("/history");
-  await expect(page.getByText("레거시 · 옛 기록 시트")).toBeVisible();
+  await expect(page.getByText("레거시 · S · 옛 기록 시트", { exact: true })).toBeVisible();
 });

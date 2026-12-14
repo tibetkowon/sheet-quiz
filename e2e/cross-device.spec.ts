@@ -33,7 +33,7 @@ test("기기 A에서 풀던 기록을 같은 계정의 기기 B에서 이어 푼
   // 1번 답변 직후의 이전 문서가 먼저 도착할 수 있어서 "문제 2 / 2"까지 포함해 재시도한다.
   await expect(async () => {
     await b.goto("/history");
-    await expect(b.getByText(/AWS · 문제은행/)).toBeVisible({ timeout: 2_000 });
+    await expect(b.getByText(/AWS · 실전 모의고사 1 · 문제은행/)).toBeVisible({ timeout: 2_000 });
     await b.getByRole("button", { name: /이어서 풀기/ }).click();
     await expect(b.getByText("문제 2 / 2")).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });

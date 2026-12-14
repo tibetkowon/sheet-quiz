@@ -5,3 +5,10 @@ export function formatIsoDate(iso: string): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+export function formatIsoDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${formatIsoDate(iso)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

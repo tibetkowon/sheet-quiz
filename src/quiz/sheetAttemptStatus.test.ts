@@ -78,4 +78,12 @@ describe("summarizeAttemptsBySheet", () => {
     expect(summary.get("sheet-2")).toEqual({ attemptedTabs: 1, submittedTabs: 0, inProgressTabs: 1 });
     expect(attempts).toEqual(copy);
   });
+
+  it("오답 다시 풀기는 배지 집계에서 뺀다", () => {
+    const status = summarizeAttemptsBySheet([
+      makeAttempt({ id: "a", sheetTabId: "0", submittedAt: submitted }),
+      makeAttempt({ id: "r", sheetTabId: "1", retryOf: "a" }),
+    ]).get("sheet-1");
+    expect(status).toEqual({ attemptedTabs: 1, submittedTabs: 1, inProgressTabs: 0 });
+  });
 });

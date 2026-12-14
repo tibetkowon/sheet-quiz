@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { ConnectGate, renderWithConnectedAuth } from "../test/renderWithConnecte
 import * as attemptRepo from "../storage/attemptRepo";
 import { validateQuestions } from "../sheets/validateQuestions";
 import { parseSheetRows } from "../sheets/parseQuestions";
+import { createSetFingerprint } from "../sheets/fingerprint";
 import type { StudyAttempt } from "../types/studyAttempt";
 import SheetValidationPage from "./SheetValidationPage";
 
@@ -76,6 +77,33 @@ function renderWithResumeRoutes() {
       },
     ],
   );
+}
+
+function renderWithQuizRoutes() {
+  vi.spyOn(googleIdentity, "createGoogleIdentityClient").mockReturnValue({
+    requestAccessToken: async () => ({ accessToken: "token-abc", expiresAt: Date.now() + 3600_000 }),
+  });
+  vi.spyOn(userInfo, "fetchGoogleUserInfo").mockResolvedValue({
+    googleUserId: "user-1",
+    email: "user@example.com",
+  });
+  return renderWithConnectedAuth(
+    <Routes>
+      <Route path="/sheets/:spreadsheetId/validate" element={<SheetValidationPage />} />
+      <Route path="/quiz/:attemptId" element={<QuizRouteProbe />} />
+    </Routes>,
+    [
+      {
+        pathname: "/sheets/sheet-1/validate",
+        state: { fileName: "1주차 문제", tabId: 0, tabTitle: "문제은행" },
+      },
+    ],
+  );
+}
+
+function QuizRouteProbe() {
+  const { attemptId } = useParams();
+  return <div>퀴즈 화면 {attemptId}</div>;
 }
 
 describe("SheetValidationPage", () => {
@@ -314,7 +342,7 @@ describe("SheetValidationPage", () => {
         sheetTabName: "문제은행",
         parentFolderId: "",
         certificationFolderName: "",
-        questionSetFingerprint: "fp",
+        questionSetFingerprint: createSetFingerprint(questions),
         sourceModifiedTime: "",
         lastViewedIndex: 0,
         startedAt: "2026-09-04T00:00:00.000Z",
@@ -335,7 +363,7 @@ describe("SheetValidationPage", () => {
 
     it("풀이 시작을 누르면 같은 기록에 새 해설을 저장하고 이동합니다", async () => {
       vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue(ROWS);
-      vi.spyOn(attemptRepo, "getAttempt").mockResolvedValue(makeExisting());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([makeExisting()]);
       const save = vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
       renderValidation();
 
@@ -354,19 +382,19 @@ describe("SheetValidationPage", () => {
         VALID_HEADER,
         ["1", "분류", "MEDIUM", "SINGLE", "문제 1", "A", "B", "", "", "A", "옛 해설"],
       ]);
-      vi.spyOn(attemptRepo, "getAttempt").mockResolvedValue(makeExisting());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([makeExisting()]);
       const save = vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
       renderValidation();
 
       await userEvent.click(await screen.findByRole("button", { name: "풀이 시작" }));
 
-      await waitFor(() => expect(attemptRepo.getAttempt).toHaveBeenCalled());
+      await waitFor(() => expect(attemptRepo.listAttemptsByTab).toHaveBeenCalled());
       expect(save).not.toHaveBeenCalled();
     });
 
     it("저장이 실패해도 기존 기록으로 이동합니다", async () => {
       vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue(ROWS);
-      vi.spyOn(attemptRepo, "getAttempt").mockResolvedValue(makeExisting());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([makeExisting()]);
       vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValue(new Error("900KB 초과"));
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
       renderWithResumeRoutes();
@@ -375,6 +403,63 @@ describe("SheetValidationPage", () => {
 
       expect(await screen.findByText("이어 풀기 화면")).toBeInTheDocument();
       expect(logged).toHaveBeenCalled();
+    });
+
+    it("1회차 제출 + 2회차 진행 중이면 2회차로 이동합니다", async () => {
+      vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue([
+        VALID_HEADER,
+        ["1", "분류", "MEDIUM", "SINGLE", "문제 1", "A", "B", "", "", "A", "옛 해설"],
+      ]);
+      const first = makeExisting();
+      const second = { ...makeExisting(), id: "second", submittedAt: undefined, progress: [], updatedAt: "2026-09-09T00:00:00.000Z" };
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([first, second]);
+      const save = vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
+      renderWithQuizRoutes();
+
+      await userEvent.click(await screen.findByRole("button", { name: "풀이 시작" }));
+
+      expect(await screen.findByText("퀴즈 화면 second")).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("오답 풀이만 진행 중이면 고르지 않고 기존 ID로 1회차를 만듭니다", async () => {
+      vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue(ROWS);
+      const retry = { ...makeExisting(), id: "retry", submittedAt: undefined, retryOf: "x" };
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([retry]);
+      const save = vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
+      renderWithQuizRoutes();
+
+      await userEvent.click(await screen.findByRole("button", { name: "풀이 시작" }));
+
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      expect(save.mock.calls[0][0].id).toMatch(/^user-1:sheet-1:0:[0-9a-f]{8}$/);
+    });
+
+    it("제출본만 있으면 이어 풀기 화면으로 보냅니다", async () => {
+      vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue(ROWS);
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockResolvedValue([
+        { ...makeExisting(), progress: [] },
+      ]);
+      vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
+      renderWithResumeRoutes();
+
+      await userEvent.click(await screen.findByRole("button", { name: "풀이 시작" }));
+
+      expect(await screen.findByText("이어 풀기 화면")).toBeInTheDocument();
+    });
+
+    it("기록 조회가 실패하면 새 문서를 만들지 않고 오류를 보여줍니다", async () => {
+      vi.spyOn(sheetsClient, "getSheetValues").mockResolvedValue(ROWS);
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockRejectedValue(new Error("조회 실패"));
+      const save = vi.spyOn(attemptRepo, "saveAttempt").mockResolvedValue();
+      renderWithQuizRoutes();
+
+      await userEvent.click(await screen.findByRole("button", { name: "풀이 시작" }));
+
+      const message = await screen.findByText("조회 실패");
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "풀이 시작" })).toBeInTheDocument();
     });
   });
 });

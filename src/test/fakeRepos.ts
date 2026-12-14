@@ -19,8 +19,8 @@ export function resetFakeRepos() {
 
 export const fakeAttemptRepo = {
   shouldWriteAttempt,
-  async saveAttempt(attempt: StudyAttempt, options: { allowSubmittedOverwrite?: boolean } = {}) {
-    if (shouldWriteAttempt(attempts.get(attempt.id), attempt, options)) {
+  async saveAttempt(attempt: StudyAttempt) {
+    if (shouldWriteAttempt(attempts.get(attempt.id), attempt)) {
       attempts.set(attempt.id, copy(attempt));
     }
   },
@@ -30,6 +30,16 @@ export const fakeAttemptRepo = {
   },
   async listAttemptsByUser(googleUserId: string) {
     return [...attempts.values()].filter((a) => a.googleUserId === googleUserId).map(copy);
+  },
+  async listAttemptsByTab(googleUserId: string, spreadsheetId: string, sheetTabId: string) {
+    return [...attempts.values()]
+      .filter(
+        (a) =>
+          a.googleUserId === googleUserId &&
+          a.spreadsheetId === spreadsheetId &&
+          a.sheetTabId === sheetTabId,
+      )
+      .map(copy);
   },
   async deleteAttempt(id: string) {
     attempts.delete(id);

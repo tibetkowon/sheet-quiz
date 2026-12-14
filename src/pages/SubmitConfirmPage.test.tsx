@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigationType } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -56,13 +56,17 @@ function makeAttempt(
   };
 }
 
+function ResultsProbe() {
+  return <div>결과 화면 {useNavigationType()}</div>;
+}
+
 function renderConfirm(id: string) {
   return render(
     <MemoryRouter initialEntries={[`/quiz/${id}/submit`]}>
       <Routes>
         <Route path="/quiz/:attemptId/submit" element={<SubmitConfirmPage />} />
         <Route path="/quiz/:attemptId" element={<div>퀴즈 화면</div>} />
-        <Route path="/results/:attemptId" element={<div>결과 화면</div>} />
+        <Route path="/results/:attemptId" element={<ResultsProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -105,7 +109,7 @@ describe("SubmitConfirmPage", () => {
     await waitFor(() => screen.getByRole("button", { name: "제출하기" }));
     await userEvent.click(screen.getByRole("button", { name: "제출하기" }));
 
-    await waitFor(() => expect(screen.getByText("결과 화면")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("결과 화면 REPLACE")).toBeInTheDocument());
     const saved = await getAttempt("attempt-1");
     expect(saved?.result?.correctCount).toBe(1);
     expect(saved?.result?.incorrectCount).toBe(1);
@@ -147,5 +151,33 @@ describe("SubmitConfirmPage", () => {
 
     const unseenTile = screen.getByText("미응답").parentElement;
     expect(within(unseenTile as HTMLElement).getByText("0")).toBeInTheDocument();
+  });
+
+  it("이미 제출된 기록으로 직접 들어오면 저장 없이 결과 화면으로 replace 이동합니다", async () => {
+    await saveAttempt({
+      ...makeAttempt([makeQuestion("q1", 1)], [{}]),
+      submittedAt: "2026-09-06T00:00:00.000Z",
+    });
+    const save = vi.spyOn(attemptRepo, "saveAttempt");
+
+    renderConfirm("attempt-1");
+
+    expect(await screen.findByText("결과 화면 REPLACE")).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("제출 저장이 실패하면 오류를 보여주고 제출 버튼을 되살립니다", async () => {
+    await saveAttempt(makeAttempt([makeQuestion("q1", 1)], [{ selectedAnswers: ["A"] }]));
+    vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValueOnce(new Error("저장 실패"));
+
+    renderConfirm("attempt-1");
+    await userEvent.click(await screen.findByRole("button", { name: "제출하기" }));
+
+    const message = await screen.findByText("저장 실패");
+    expect(message.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "제출하기" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 });

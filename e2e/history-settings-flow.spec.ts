@@ -27,11 +27,13 @@ test("결과 내보내기, 기록 목록, 설정에서 데이터 삭제", async 
   await page.getByRole("button", { name: "제출하기" }).click();
   await expect(page.getByText("100%")).toBeVisible();
 
+  // 회차는 같은 탭의 다른 기록을 읽은 뒤에 정해진다.
+  await expect(page.getByText(/· 1회차$/)).toBeVisible();
   const [mdDownload] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Markdown 다운로드" }).click(),
   ]);
-  expect(mdDownload.suggestedFilename()).toMatch(/\.md$/);
+  expect(mdDownload.suggestedFilename()).toBe("실전 모의고사 1 · 문제은행-1회차-result.md");
 
   const [jsonDownload] = await Promise.all([
     page.waitForEvent("download"),
@@ -40,7 +42,7 @@ test("결과 내보내기, 기록 목록, 설정에서 데이터 삭제", async 
   expect(jsonDownload.suggestedFilename()).toMatch(/\.json$/);
 
   await page.getByRole("link", { name: "기록" }).click();
-  await expect(page.getByText(/AWS · 문제은행/)).toBeVisible();
+  await expect(page.getByText(/^1회차 · 제출완료/)).toBeVisible();
   await expect(page.getByText(/100%/)).toBeVisible();
 
   await page.getByRole("link", { name: "설정" }).click();

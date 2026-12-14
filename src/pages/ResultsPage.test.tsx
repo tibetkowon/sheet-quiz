@@ -1,10 +1,10 @@
 // src/pages/ResultsPage.test.tsx
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as attemptRepo from "../storage/attemptRepo";
-import { saveAttempt } from "../storage/attemptRepo";
+import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import { computeStudyResult } from "../quiz/grading";
 import type { StudyAttempt } from "../types/studyAttempt";
 import type { Question } from "../types/question";
@@ -90,11 +90,18 @@ function makeSubmittedAttempt(): StudyAttempt {
   };
 }
 
+function QuizProbe({ label }: { label: string }) {
+  const { attemptId } = useParams();
+  return <div>{`${label} 화면 ${attemptId}`}</div>;
+}
+
 function renderResults(id: string) {
   return render(
     <MemoryRouter initialEntries={[`/results/${id}`]}>
       <Routes>
         <Route path="/results/:attemptId" element={<ResultsPage />} />
+        <Route path="/quiz/:attemptId" element={<QuizProbe label="퀴즈" />} />
+        <Route path="/quiz/:attemptId/resume" element={<QuizProbe label="이어 풀기" />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -117,7 +124,7 @@ describe("ResultsPage", () => {
 
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent(/^풀이 결과$/);
-    expect(screen.getByText("실전 모의고사 1 · 문제은행")).toBeInTheDocument();
+    expect(await screen.findByText("AWS · 실전 모의고사 1 · 문제은행 · 1회차")).toBeInTheDocument();
   });
 
   it("marks the selected filter as pressed", async () => {
@@ -281,5 +288,201 @@ describe("ResultsPage", () => {
     await waitFor(() =>
       expect(screen.getByText(/제출된 결과를 찾을 수 없습니다/)).toBeInTheDocument(),
     );
+  });
+
+  describe("회차", () => {
+    const withRound = (id: string, at: string, overrides: Partial<StudyAttempt> = {}): StudyAttempt => ({
+      ...makeSubmittedAttempt(),
+      id,
+      submittedAt: at,
+      updatedAt: at,
+      ...overrides,
+    });
+    const firstRound = () => withRound("round-1", "2026-12-07T10:00:00.000Z");
+    const secondRound = () =>
+      withRound("round-2", "2026-12-14T10:00:00.000Z", {
+        progress: makeSubmittedAttempt().progress.map((p) => ({ ...p, selectedAnswers: ["A"] })),
+      });
+
+    it("두 회차가 있으면 회차 비교와 현재 회차 번호를 보여준다", async () => {
+      await saveAttempt(firstRound());
+      await saveAttempt(secondRound());
+      renderResults("round-2");
+
+      expect(await screen.findByRole("heading", { name: "회차 비교" })).toBeInTheDocument();
+      expect(screen.getByText(/^1회차 · 2026-12-07 · 33% \(1\/3\)$/)).toBeInTheDocument();
+      expect(screen.getByText("AWS · 실전 모의고사 1 · 문제은행 · 2회차")).toBeInTheDocument();
+    });
+
+    it("1회차뿐이면 회차 비교를 숨긴다", async () => {
+      await saveAttempt(firstRound());
+      renderResults("round-1");
+
+      await screen.findByText("문제 1 본문");
+      await waitFor(() => expect(screen.getByText(/1회차$/)).toBeInTheDocument());
+      expect(screen.queryByRole("heading", { name: "회차 비교" })).not.toBeInTheDocument();
+    });
+
+    it("다른 회차 조회가 실패해도 현재 결과를 보여주고 안내하며 다시 시도할 수 있다", async () => {
+      await saveAttempt(secondRound());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockRejectedValueOnce(new Error("조회 실패"));
+      renderResults("round-2");
+
+      const notice = await screen.findByText(/다른 회차 기록을 불러오지 못했습니다/);
+      expect(notice.closest('[role="alert"]')).not.toBeNull();
+      expect(screen.getByText("문제 1 본문")).toBeInTheDocument();
+
+      await saveAttempt(firstRound());
+      await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(await screen.findByRole("heading", { name: "회차 비교" })).toBeInTheDocument();
+    });
+
+    it("오답 풀이 결과에는 회차 비교 대신 원본 결과 링크를 보여준다", async () => {
+      await saveAttempt(firstRound());
+      await saveAttempt(secondRound());
+      await saveAttempt(withRound("retry-1", "2026-12-15T10:00:00.000Z", { retryOf: "round-2" }));
+      renderResults("retry-1");
+
+      expect(await screen.findByRole("link", { name: "원본 결과 보기" })).toHaveAttribute(
+        "href",
+        "/results/round-2",
+      );
+      expect(screen.queryByRole("heading", { name: "회차 비교" })).not.toBeInTheDocument();
+      expect(screen.getByText(/오답 다시 풀기 3문항/)).toBeInTheDocument();
+    });
+
+    it("펼친 문제에 다른 회차의 정오답과 고른 답을 보여준다", async () => {
+      await saveAttempt(firstRound());
+      await saveAttempt(secondRound());
+      renderResults("round-2");
+      await userEvent.click(await screen.findByText("문제 2 본문"));
+
+      expect(screen.getByText("1회차 오답(B)")).toBeInTheDocument();
+      expect(screen.queryByText("2회차 정답(A)")).not.toBeInTheDocument();
+    });
+
+    it("다른 회차를 읽는 동안에는 내려받을 수 없습니다", async () => {
+      await saveAttempt(firstRound());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockReturnValueOnce(new Promise(() => {}));
+      renderResults("round-1");
+      await screen.findByText("문제 2 본문");
+
+      for (const name of ["Markdown 다운로드", "JSON 다운로드"]) {
+        expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+      }
+    });
+
+    it("Markdown 파일 이름에 회차를 넣고 회차 비교를 포함한다", async () => {
+      await saveAttempt(firstRound());
+      await saveAttempt(secondRound());
+      renderResults("round-2");
+      await screen.findByRole("heading", { name: "회차 비교" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Markdown 다운로드" }));
+
+      expect(exportModule.downloadTextFile).toHaveBeenCalledWith(
+        "실전 모의고사 1 · 문제은행-2회차-result.md",
+        expect.stringContaining("← 이 파일"),
+        "text/markdown",
+      );
+    });
+  });
+
+  describe("틀린 문제 다시 풀기", () => {
+    const retryButton = () => screen.findByRole("button", { name: "틀린 문제 다시 풀기 (2)" });
+
+    it("오답과 미응답만 원본 순서와 번호를 유지한 새 attempt로 만든다", async () => {
+      const original = makeSubmittedAttempt();
+      await saveAttempt(original);
+      renderResults("attempt-1");
+
+      await userEvent.click(await retryButton());
+
+      const probe = await screen.findByText(/^퀴즈 화면 /);
+      const newId = probe.textContent!.replace("퀴즈 화면 ", "");
+      const created = await getAttempt(newId);
+      expect(created?.retryOf).toBe("attempt-1");
+      expect(created?.questionSnapshot?.map((q) => q.questionNumber)).toEqual([2, 3]);
+      expect(created?.progress.map((p) => p.questionId)).toEqual(["q2", "q3"]);
+      expect(created?.result).toBeUndefined();
+      expect(await getAttempt("attempt-1")).toEqual(original);
+    });
+
+    it("틀린 문제가 없으면 숨긴다", async () => {
+      const base = makeSubmittedAttempt();
+      await saveAttempt({
+        ...base,
+        progress: base.progress.map((p) => ({ ...p, selectedAnswers: ["A"] })),
+      });
+      renderResults("attempt-1");
+
+      await screen.findByText("문제 1 본문");
+      expect(screen.queryByRole("button", { name: /틀린 문제 다시 풀기/ })).not.toBeInTheDocument();
+    });
+
+    it("같은 원본의 진행 중 풀이가 있으면 새로 만들지 않고 이어 간다", async () => {
+      const base = makeSubmittedAttempt();
+      await saveAttempt(base);
+      await saveAttempt({
+        ...base,
+        id: "attempt-1:retry",
+        retryOf: "attempt-1",
+        submittedAt: undefined,
+        result: undefined,
+        progress: base.progress.slice(1).map((p) => ({ ...p, selectedAnswers: [], status: "UNSEEN" as const })),
+        questionSnapshot: base.questionSnapshot!.slice(1),
+      });
+      const save = vi.spyOn(attemptRepo, "saveAttempt");
+      renderResults("attempt-1");
+
+      await userEvent.click(await retryButton());
+
+      expect(await screen.findByText("퀴즈 화면 attempt-1:retry")).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("다른 기록 조회가 실패한 상태에서는 새로 만들지 않고 재시도를 보여준다", async () => {
+      await saveAttempt(makeSubmittedAttempt());
+      vi.spyOn(attemptRepo, "listAttemptsByTab").mockRejectedValueOnce(new Error("조회 실패"));
+      const save = vi.spyOn(attemptRepo, "saveAttempt");
+      renderResults("attempt-1");
+
+      await screen.findByText(/다른 회차 기록을 불러오지 못했습니다/);
+      expect(await retryButton()).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "틀린 문제 다시 풀기 (2)" })).not.toHaveAttribute("aria-disabled", "true"));
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("두 번 눌러도 하나만 만든다", async () => {
+      await saveAttempt(makeSubmittedAttempt());
+      renderResults("attempt-1");
+      const button = await screen.findByRole("button", { name: "틀린 문제 다시 풀기 (2)" });
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled", "true"));
+      const save = vi.spyOn(attemptRepo, "saveAttempt");
+
+      await act(async () => {
+        button.click();
+        button.click();
+      });
+
+      await screen.findByText(/^퀴즈 화면 /);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it("저장이 실패하면 오류를 보여주고 버튼을 되살린다", async () => {
+      await saveAttempt(makeSubmittedAttempt());
+      renderResults("attempt-1");
+      const button = await screen.findByRole("button", { name: "틀린 문제 다시 풀기 (2)" });
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled", "true"));
+      vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValueOnce(new Error("저장 실패"));
+
+      await userEvent.click(button);
+
+      const message = await screen.findByText("저장 실패");
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "틀린 문제 다시 풀기 (2)" })).not.toHaveAttribute("aria-disabled", "true");
+    });
   });
 });

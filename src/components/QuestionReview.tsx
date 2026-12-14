@@ -7,8 +7,13 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import type { QuestionGradeResult } from "../quiz/grading";
 import type { Question } from "../types/question";
+import {
+  EXPLANATION_HEADINGS,
+  REVIEW_SECTION,
+  splitKeyword,
+  wrongOptionTitle,
+} from "../quiz/reviewSections";
 
-const EXPLANATION_HEADINGS = ["문제 이해", "조건 분석", "정답인 이유"];
 const NEW_TAB_LABEL = "(새 탭에서 열림)";
 
 function searchUrl(keyword: string): string {
@@ -95,9 +100,7 @@ function OptionList({ question, grade }: { question: Question; grade: QuestionGr
 }
 
 function Keyword({ item }: { item: string }) {
-  const colon = item.indexOf(":");
-  const keyword = (colon === -1 ? item : item.slice(0, colon)).trim();
-  const description = colon === -1 ? "" : item.slice(colon + 1).trim();
+  const { keyword, description } = splitKeyword(item);
   return (
     <li>
       <Link href={searchUrl(keyword)} isExternalLink newTabLabel={NEW_TAB_LABEL}>
@@ -154,7 +157,7 @@ export function QuestionReview({
       <OptionList question={question} grade={grade} />
 
       {(explanationLines.length > 0 || correctOptionNotes.length > 0) && (
-        <ReviewSection title="해설">
+        <ReviewSection title={REVIEW_SECTION.explanation}>
           <VStack gap={2}>
             {explanationLines.map((line, index) => (
               <ExplanationLine key={index} line={line} />
@@ -169,12 +172,12 @@ export function QuestionReview({
       )}
 
       {wrongOptionNotes.length > 0 && (
-        <ReviewSection title="오답 분석">
+        <ReviewSection title={REVIEW_SECTION.wrongOptions}>
           <VStack gap={2}>
             {wrongOptionNotes.map((option) => (
               <VStack key={option.key} gap={1}>
                 <Text weight="semibold" as="div" display="block">
-                  {`${option.key}가 오답인 이유`}
+                  {wrongOptionTitle(option.key)}
                 </Text>
                 <Text as="p" className="whitespace-pre-line">
                   {option.explanation}
@@ -186,8 +189,8 @@ export function QuestionReview({
       )}
 
       {keyPoints.length > 0 && (
-        <ReviewSection title="시험 정답 공식">
-          <ol aria-label="시험 정답 공식" className="m-0 list-decimal pl-5">
+        <ReviewSection title={REVIEW_SECTION.keyPoints}>
+          <ol aria-label={REVIEW_SECTION.keyPoints} className="m-0 list-decimal pl-5">
             {keyPoints.map((point, index) => (
               <li key={index}>
                 <Text>{point}</Text>
@@ -198,7 +201,7 @@ export function QuestionReview({
       )}
 
       {(relatedTopics.length > 0 || sourceUrl) && (
-        <ReviewSection title="추가 학습 키워드">
+        <ReviewSection title={REVIEW_SECTION.related}>
           <VStack gap={2}>
             {relatedTopics.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">

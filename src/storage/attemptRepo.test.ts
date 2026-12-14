@@ -3,6 +3,7 @@ import { authMock, firestoreFns, resetFirestoreMock, snapshot } from "../test/fi
 import {
   deleteAttempt,
   getAttempt,
+  listAttemptsByTab,
   listAttemptsByUser,
   saveAttempt,
   shouldWriteAttempt,
@@ -52,72 +53,51 @@ describe("shouldWriteAttempt", () => {
   const newer = "2026-09-05T00:00:00.000Z";
 
   it.each([
-    ["기존 문서가 없으면 쓴다", undefined, makeAttempt(), {}, true],
+    ["기존 문서가 없으면 쓴다", undefined, makeAttempt(), true],
     [
       "제출 전 기존 문서는 덮어쓴다",
       makeAttempt({ updatedAt: older }),
       makeAttempt({ updatedAt: newer }),
-      {},
       true,
     ],
     [
       "updatedAt이 같으면 쓴다",
       makeAttempt({ updatedAt: older }),
       makeAttempt({ updatedAt: older }),
-      {},
       true,
     ],
     [
       "기존 updatedAt이 더 새로워도 쓴다 (기기 간 시계 차이로 저장이 버려지지 않게)",
       makeAttempt({ updatedAt: newer }),
       makeAttempt({ updatedAt: older }),
-      {},
       true,
     ],
     [
       "제출된(submittedAt) 기존 문서는 제출 전 상태로 덮어쓰지 않는다",
       makeAttempt({ ...SUBMITTED, updatedAt: older }),
       makeAttempt({ updatedAt: newer }),
-      {},
       false,
     ],
     [
       "제출된(result) 기존 문서는 제출 전 상태로 덮어쓰지 않는다",
       makeAttempt({ result: RESULT, updatedAt: older }),
       makeAttempt({ updatedAt: newer }),
-      {},
       false,
-    ],
-    [
-      "allowSubmittedOverwrite면 제출된 문서도 덮어쓴다",
-      makeAttempt({ ...SUBMITTED, updatedAt: older }),
-      makeAttempt({ updatedAt: newer }),
-      { allowSubmittedOverwrite: true },
-      true,
     ],
     [
       "새 문서가 제출본(submittedAt)이면 허용한다",
       makeAttempt({ ...SUBMITTED, updatedAt: older }),
       makeAttempt({ ...SUBMITTED, updatedAt: newer }),
-      {},
       true,
     ],
     [
       "새 문서가 제출본(result)이면 허용한다",
       makeAttempt({ ...SUBMITTED, updatedAt: older }),
       makeAttempt({ result: RESULT, updatedAt: newer }),
-      {},
       true,
     ],
-    [
-      "allowSubmittedOverwrite면 기존 updatedAt이 더 새로워도 덮어쓴다",
-      makeAttempt({ ...SUBMITTED, updatedAt: newer }),
-      makeAttempt({ updatedAt: older }),
-      { allowSubmittedOverwrite: true },
-      true,
-    ],
-  ] as const)("%s", (_name, existing, incoming, options, expected) => {
-    expect(shouldWriteAttempt(existing, incoming, options)).toBe(expected);
+  ] as const)("%s", (_name, existing, incoming, expected) => {
+    expect(shouldWriteAttempt(existing, incoming)).toBe(expected);
   });
 });
 
@@ -185,13 +165,6 @@ describe("attemptRepo (Firestore)", () => {
     expect(firestoreFns.setDoc).not.toHaveBeenCalled();
   });
 
-  it("allowSubmittedOverwrite로 제출된 문서를 다시 시작할 수 있습니다", async () => {
-    firestoreFns.getDocFromCache.mockResolvedValue(snapshot(makeAttempt({ ...SUBMITTED })));
-    const restarted = makeAttempt({ updatedAt: "2026-09-05T00:00:00.000Z" });
-    await saveAttempt(restarted, { allowSubmittedOverwrite: true });
-    expect(firestoreFns.setDoc).toHaveBeenCalledWith(expect.anything(), restarted);
-  });
-
   it("서버 응답을 기다리지 않고, 서버가 거부해도 saveAttempt는 reject하지 않습니다", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     firestoreFns.setDoc.mockRejectedValue(new Error("permission-denied"));
@@ -223,6 +196,25 @@ describe("attemptRepo (Firestore)", () => {
       ref: { path: "users/uid-1/attempts" },
       constraints: [{ field: "googleUserId", op: "==", value: "user-1" }],
     });
+  });
+
+  it("listAttemptsByTab은 사용자·파일·탭 동등 조건만으로 조회합니다", async () => {
+    const a1 = makeAttempt({ id: "a1" });
+    firestoreFns.getDocs.mockResolvedValue({ docs: [snapshot(a1)] });
+    expect(await listAttemptsByTab("user-1", "sheet-1", "0")).toEqual([a1]);
+    expect(firestoreFns.getDocs).toHaveBeenCalledWith({
+      ref: { path: "users/uid-1/attempts" },
+      constraints: [
+        { field: "googleUserId", op: "==", value: "user-1" },
+        { field: "spreadsheetId", op: "==", value: "sheet-1" },
+        { field: "sheetTabId", op: "==", value: "0" },
+      ],
+    });
+  });
+
+  it("listAttemptsByTab은 로그인하지 않으면 오류를 던집니다", async () => {
+    authMock.currentUser = null;
+    await expect(listAttemptsByTab("u", "s", "0")).rejects.toThrow("로그인이 필요합니다.");
   });
 
   it("deleteAttempt는 해당 문서를 삭제합니다", async () => {

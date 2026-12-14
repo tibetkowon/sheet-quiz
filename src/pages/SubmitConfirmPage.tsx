@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Link } from "@astryxdesign/core/Link";
@@ -11,6 +11,7 @@ import { submitAttempt } from "../quiz/attemptActions";
 import { computeStudyResult } from "../quiz/grading";
 import { summarizeProgress } from "../quiz/navigation";
 import type { StudyAttempt } from "../types/studyAttempt";
+import { isSubmitted } from "../quiz/attemptRounds";
 import { clampAttemptIndex } from "../quiz/clampAttemptIndex";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingIndicator } from "../components/LoadingIndicator";
@@ -23,6 +24,7 @@ export default function SubmitConfirmPage() {
   const [state, setState] = useState<"loading" | "not-found" | "error" | "ready">("loading");
   const [attempt, setAttempt] = useState<StudyAttempt | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const beginRequest = useLatestRequest(attemptId);
 
@@ -81,6 +83,8 @@ export default function SubmitConfirmPage() {
     );
   }
 
+  if (isSubmitted(attempt)) return <Navigate to={`/results/${attempt.id}`} replace />;
+
   const summary = summarizeProgress(attempt.progress);
   const answeredCount = attempt.progress.filter((p) => p.selectedAnswers.length > 0).length;
   const unansweredCount = summary.total - answeredCount;
@@ -88,11 +92,14 @@ export default function SubmitConfirmPage() {
   const submit = async () => {
     if (!attemptId || !attempt.questionSnapshot) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const result = computeStudyResult(attempt.questionSnapshot, attempt.progress);
       const submitted = submitAttempt(attempt, result);
       await saveAttempt(submitted);
-      navigate(`/results/${attemptId}`);
+      navigate(`/results/${attemptId}`, { replace: true });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : "제출하지 못했습니다.");
     } finally {
       setSubmitting(false);
     }
@@ -116,6 +123,7 @@ export default function SubmitConfirmPage() {
             <StatTile label="다시 볼 문제" value={summary.flagged} variant="red" />
           </div>
         </div>
+        {submitError && <ErrorBanner message={submitError} />}
         <div className="flex gap-2.5">
           <div className="min-w-0 flex-1">
             <Button
