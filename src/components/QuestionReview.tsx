@@ -154,6 +154,12 @@ export function QuestionReview({
         </Text>
       </div>
 
+      {question.sourceLabel && (
+        <Text type="supporting" as="p" display="block">
+          {`출처: ${question.sourceLabel}`}
+        </Text>
+      )}
+
       <OptionList question={question} grade={grade} />
 
       {(explanationLines.length > 0 || correctOptionNotes.length > 0) && (

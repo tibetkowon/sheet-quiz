@@ -265,3 +265,42 @@ describe("resultFileName", () => {
     expect(resultFileName(base, 1, "md")).toBe("A-B-C-1회차-result.md");
   });
 });
+
+describe("랜덤 풀기 내보내기", () => {
+  const labeled: Question[] = questions.map((q, i) => ({ ...q, sourceLabel: `시험 ${i + 1} · ${i + 8}번` }));
+  const random = (overrides: Partial<StudyAttempt> = {}) =>
+    makeAttempt({
+      spreadsheetId: "random:cert-1",
+      sheetTabId: "random:cert-1",
+      spreadsheetName: "랜덤 2문항",
+      sheetTabName: "",
+      submittedAt: "2026-12-14T09:05:00",
+      ...overrides,
+    });
+
+  it("파일 이름에 날짜와 시각이 들어가고 콜론이 없다", () => {
+    const a = resultFileName(random(), undefined, "md");
+    expect(a).toBe("랜덤 2문항-2026-12-14-0905-result.md");
+    const b = resultFileName(random({ submittedAt: "2026-12-14T21:30:00" }), undefined, "json");
+    expect(b).not.toBe(a.replace(".md", ".json"));
+    expect(`${a}${b}`).not.toMatch(/[:/]/);
+  });
+
+  it("랜덤 풀기의 오답 다시 풀기도 시각을 넣는다", () => {
+    expect(resultFileName(random({ retryOf: "x" }), undefined, "md")).toBe(
+      "랜덤 2문항-오답다시풀기-2026-12-14-0905-result.md",
+    );
+  });
+
+  it("Markdown과 JSON에 출처를 넣고 출처가 없는 문제는 생략한다", () => {
+    const md = buildResultMarkdown(random(), labeled);
+    expect(md).toContain("- 출처: 시험 1 · 8번");
+    expect(md).toContain("- 출처: 시험 2 · 9번");
+    expect(md).not.toContain("회차");
+    expect(buildResultMarkdown(makeAttempt(), questions)).not.toContain("출처");
+    const json = JSON.parse(buildResultJson(random(), labeled));
+    expect(json.questions[0].sourceLabel).toBe("시험 1 · 8번");
+    expect(json.questions[0].questionNumber).toBe(1);
+    expect(JSON.parse(buildResultJson(makeAttempt(), questions)).questions[0]).not.toHaveProperty("sourceLabel");
+  });
+});

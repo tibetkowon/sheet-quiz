@@ -1,6 +1,18 @@
 import type { StudyAttempt } from "../types/studyAttempt";
 import { gradeQuestion } from "./grading";
 
+const RANDOM_PREFIX = "random:";
+
+// 실제 파일 ID와 겹치지 않아 파일별 배지와 회차 계산에 섞이지 않는다.
+export function randomSourceId(folderId: string): string {
+  return `${RANDOM_PREFIX}${folderId}`;
+}
+
+// 랜덤 풀기인지는 이 함수로만 판단한다.
+export function isRandomAttempt(attempt: Pick<StudyAttempt, "spreadsheetId">): boolean {
+  return attempt.spreadsheetId.startsWith(RANDOM_PREFIX);
+}
+
 export interface RoundInfo {
   round: number;
   inProgress: boolean;
@@ -20,13 +32,14 @@ export function compareSubmitted(a: StudyAttempt, b: StudyAttempt): number {
 }
 
 // 같은 탭의 전체 풀이(retryOf 없음) 제출본을 제출 순으로 1부터 센다. 진행 중은 다음 번호다.
+// 랜덤 풀기는 매번 다른 문제라 회차에서 뺀다.
 export function computeRounds(
   attempts: StudyAttempt[],
   spreadsheetId: string,
   sheetTabId: string,
 ): Map<string, RoundInfo> {
   const full = attempts.filter(
-    (a) => a.spreadsheetId === spreadsheetId && a.sheetTabId === sheetTabId && !a.retryOf,
+    (a) => a.spreadsheetId === spreadsheetId && a.sheetTabId === sheetTabId && !a.retryOf && !isRandomAttempt(a),
   );
   const submitted = full.filter(isSubmitted).sort(compareSubmitted);
   const rounds = new Map<string, RoundInfo>();

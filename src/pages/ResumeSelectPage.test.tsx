@@ -150,6 +150,14 @@ describe("ResumeSelectPage", () => {
       expect(await screen.findByText("결과 화면")).toBeInTheDocument();
     });
 
+    it("랜덤 풀기에는 새 회차로 풀기를 보여주지 않습니다", async () => {
+      await saveAttempt({ ...submittedAttempt(), spreadsheetId: "random:cert-1", sheetTabId: "random:cert-1" });
+      renderWithResults("attempt-1");
+
+      expect(await screen.findByRole("button", { name: "결과 보기" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "새 회차로 풀기" })).not.toBeInTheDocument();
+    });
+
     it("새 회차로 풀기는 새 문서를 만들고 이전 문서는 그대로 둡니다", async () => {
       const original = submittedAttempt();
       await saveAttempt(original);

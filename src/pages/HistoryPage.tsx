@@ -14,7 +14,7 @@ import { LoadingIndicator } from "../components/LoadingIndicator";
 import { PageContainer } from "../components/PageContainer";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { deleteAttempt, listAttemptsByUser } from "../storage/attemptRepo";
-import { attemptTitle, computeRounds, type RoundInfo } from "../quiz/attemptRounds";
+import { attemptTitle, computeRounds, isRandomAttempt, type RoundInfo } from "../quiz/attemptRounds";
 import { summarizeProgress } from "../quiz/navigation";
 import type { StudyAttempt } from "../types/studyAttempt";
 
@@ -32,7 +32,8 @@ function roundLabel(attempt: StudyAttempt, rounds: Map<string, RoundInfo>): stri
   if (attempt.retryOf) {
     return `오답 다시 풀기 ${attempt.questionSnapshot?.length ?? attempt.progress.length}문항`;
   }
-  // 오답 풀이가 아닌 기록은 computeAllRounds가 모두 번호를 매긴다.
+  // 랜덤 풀기는 회차가 없다. 그 밖의 기록은 computeAllRounds가 모두 번호를 매긴다.
+  if (isRandomAttempt(attempt)) return "";
   return `${rounds.get(attempt.id)!.round}회차`;
 }
 
@@ -131,7 +132,7 @@ export default function HistoryPage() {
               const title = attemptTitle(attempt).display;
               const round = roundLabel(attempt, rounds);
               // 같은 탭의 여러 기록이 같은 이름이 되지 않도록 날짜와 시각까지 넣는다.
-              const name = `${title} · ${round} ${formatIsoDateTime(attempt.updatedAt)}`;
+              const name = `${[title, round].filter(Boolean).join(" · ")} ${formatIsoDateTime(attempt.updatedAt)}`;
               return (
                 <li key={attempt.id} className="min-w-0 list-none">
                   <Card>
@@ -144,13 +145,15 @@ export default function HistoryPage() {
                         </div>
                         {/* 제목은 한 줄로 잘리므로 회차는 둘째 줄에 둔다. */}
                         <Text type="supporting" as="div">
-                          {round}
-                          {" · "}
-                          {isSubmitted
-                            ? `제출완료 · ${attempt.result!.scorePercent}%`
-                            : `진행 중 · ${summary.answered}/${summary.total}`}
-                          {" · "}
-                          {formatIsoDateTime(attempt.updatedAt)}
+                          {[
+                            round,
+                            isSubmitted
+                              ? `제출완료 · ${attempt.result!.scorePercent}%`
+                              : `진행 중 · ${summary.answered}/${summary.total}`,
+                            formatIsoDateTime(attempt.updatedAt),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </Text>
                       </div>
                       <div className="flex flex-shrink-0 gap-2">

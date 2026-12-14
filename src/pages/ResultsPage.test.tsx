@@ -290,6 +290,47 @@ describe("ResultsPage", () => {
     );
   });
 
+  describe("랜덤 풀기", () => {
+    const random = (): StudyAttempt => {
+      const base = makeSubmittedAttempt();
+      return {
+        ...base,
+        spreadsheetId: "random:cert-1",
+        sheetTabId: "random:cert-1",
+        spreadsheetName: "랜덤 3문항",
+        sheetTabName: "",
+        questionSnapshot: base.questionSnapshot!.map((q) => ({ ...q, sourceLabel: `실전 모의고사 2 · ${q.questionNumber + 7}번` })),
+      };
+    };
+
+    it("회차 없이 보여주고 펼친 문제에 출처를 표시한다", async () => {
+      await saveAttempt(random());
+      renderResults("attempt-1");
+
+      await screen.findByText("문제 2 본문");
+      expect(screen.queryByText(/\d회차/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "회차 비교" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/출처:/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByText("문제 2 본문"));
+      expect(screen.getByText("출처: 실전 모의고사 2 · 9번")).toBeInTheDocument();
+    });
+
+    it("틀린 문제 다시 풀기도 동작하고 출처를 이어받는다", async () => {
+      await saveAttempt(random());
+      renderResults("attempt-1");
+
+      await userEvent.click(await screen.findByRole("button", { name: "틀린 문제 다시 풀기 (2)" }));
+
+      const probe = await screen.findByText(/^퀴즈 화면 /);
+      const created = await getAttempt(probe.textContent!.replace("퀴즈 화면 ", ""));
+      expect(created?.spreadsheetId).toBe("random:cert-1");
+      expect(created?.questionSnapshot?.map((q) => q.sourceLabel)).toEqual([
+        "실전 모의고사 2 · 9번",
+        "실전 모의고사 2 · 10번",
+      ]);
+    });
+  });
+
   describe("회차", () => {
     const withRound = (id: string, at: string, overrides: Partial<StudyAttempt> = {}): StudyAttempt => ({
       ...makeSubmittedAttempt(),

@@ -219,4 +219,12 @@ describe("QuestionReview", () => {
     await userEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("출처가 있는 문제에만 출처를 보여줍니다", () => {
+    const { unmount } = renderReview(makeQuestion({ sourceLabel: "실전 모의고사 1 · 8번" }), ["A"]);
+    expect(screen.getByText("출처: 실전 모의고사 1 · 8번")).toBeInTheDocument();
+    unmount();
+    renderReview(makeQuestion(), ["A"]);
+    expect(screen.queryByText(/출처/)).not.toBeInTheDocument();
+  });
 });

@@ -88,6 +88,7 @@ docs/
 /                                시작 화면 (로그인 상태별 분기)
 /folders/:folderId?              Drive 폴더 탐색 (최상위 미선택 시 선택 화면)
 /folders/:folderId/takeaways     폴더의 시험 정답 공식 모아보기
+/folders/:folderId/random        폴더 단위 랜덤 풀기 설정 (폴더 이름은 location.state)
 /sheets/:spreadsheetId/tabs      탭 선택 (유효 탭이 여러 개일 때)
 /sheets/:spreadsheetId/validate  검증 결과
 /quiz/:attemptId                 문제풀이
@@ -103,6 +104,11 @@ docs/
 저장하지 않고, 하위 폴더는 읽지 않는다. 검증 오류가 있거나 읽지 못한 파일(탭)은 빼고 이름과
 이유를 알린다. Sheets 읽기 한도(분당 60회)에 걸리면(429) 2^n초(+무작위 1초 이내)씩 최대 6번
 기다려 다시 시도하고, 그래도 안 되면 읽지 못한 나머지 파일을 제외 목록에 넣는다.
+
+**랜덤 풀기**는 같은 방식으로 폴더 바로 아래 파일을 읽어(`useFolderQuestions`) 고른 파일에서
+문제를 중복 없이 뽑아(`src/quiz/randomQuiz.ts`, Fisher–Yates, 난수 함수는 화면이 넘긴다) 새
+attempt 하나로 저장한 뒤 `/quiz/:attemptId`로 간다. 풀이 기록을 읽지 못해도 전체에서 뽑을 수
+있고, '안 푼 문제만'만 막는다. 이 폴더에서 진행 중인 랜덤 풀기는 `이어서 풀기`로 가장 최근 하나만 보여준다.
 
 `attemptId`는 1회차에 한해 `googleUserId + spreadsheetId + sheetTabId + fingerprint`로
 만든 안정적 키다(8절 참고). 이후 회차와 오답 다시 풀기는 같은 기본 키에 `:시작시각(ms)`을
@@ -130,6 +136,7 @@ interface Question {
   keyPoints?: string[];
   relatedTopics?: string[];
   sourceUrl?: string;
+  sourceLabel?: string; // 랜덤 풀기에서 번호를 다시 매기기 전의 출처. 예: "실전 모의고사 1 · 8번"
 }
 
 interface QuestionOption {
@@ -270,6 +277,18 @@ users/{firebaseUid}/topFolder/{googleUserId}   TopFolderSelection
   없으면 가장 최근 제출본을 고르고, 둘 다 없으면 1회차를 만든다. 조회가 실패하면 새
   문서를 만들지 않는다. 제출본으로 `/quiz/:id`, `/quiz/:id/submit`에 들어오면 저장 없이
   `/results/:id`로 replace 이동한다.
+- 랜덤 풀기: 새 필드 없이 기존 `StudyAttempt`로 저장한다. `spreadsheetId`와 `sheetTabId`는
+  `random:폴더ID`(실제 파일 ID와 겹치지 않아 파일별 배지에 섞이지 않는다), `id`는
+  `createAttemptId(사용자, random:폴더ID, random:폴더ID, fingerprint)` + `:시작시각(ms)`,
+  `spreadsheetName`은 `랜덤 N문항`, `sheetTabName`은 빈 문자열, `parentFolderId`는 폴더 ID,
+  `certificationFolderName`은 폴더 화면이 넘긴 이름(없으면 빈 문자열)이다. `questionSnapshot`은 뽑은
+  순서대로 `questionNumber`를 1부터 다시 매기고 `id`는 유지하며, 원래 위치는 `sourceLabel`
+  (파일 이름 + 그 파일이 탭을 둘 이상 냈을 때만 탭 이름 + 원래 번호)에 남긴다. 랜덤 풀기인지는
+  `isRandomAttempt`(`spreadsheetId`가 `random:`으로 시작)로만 판단한다. 랜덤 풀기는 회차에서
+  뺀다(`computeRounds`가 건너뛰고, 기록 화면은 회차 없이 표시하며, 이어 풀기 화면은
+  '새 회차로 풀기'를 숨긴다). '안 푼 문제'는 `checkedAt`이 있거나 제출한 기록에서 답을 고른 문제를
+  푼 것으로 보고 나머지를 말한다(오답 다시 풀기와 랜덤 풀기 포함). 랜덤 풀기 기록의 해설은 만든
+  시점 그대로이고 갱신하지 않는다. 내려받는 파일 이름에는 제출 날짜와 시각이 붙는다.
 - 충돌: 문서 단위 last write wins. 단, 이미 제출된 문서를 제출 전 상태로 덮어쓰지
   않는다. 기기마다 시계가 달라 `updatedAt`은
   비교하지 않는다. 두 기기에서 같은 attempt를 동시에 풀면 늦게 저장한 쪽이 이긴다.

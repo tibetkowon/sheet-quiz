@@ -1,7 +1,7 @@
 import type { Question } from "../types/question";
 import type { StudyAttempt } from "../types/studyAttempt";
-import { formatIsoDate } from "../app/formatDate";
-import { attemptTitle, roundResultsFor, type RoundAttempt } from "./attemptRounds";
+import { formatIsoDate, formatIsoDateTime } from "../app/formatDate";
+import { attemptTitle, isRandomAttempt, roundResultsFor, type RoundAttempt } from "./attemptRounds";
 import { computeStudyResult, gradeAttempt } from "./grading";
 import { REVIEW_SECTION, splitKeyword, wrongOptionTitle } from "./reviewSections";
 
@@ -17,10 +17,13 @@ export function resultFileName(
   extension: "md" | "json",
 ): string {
   const base = attemptTitle(attempt).fileName;
-  if (attempt.retryOf) {
-    const date = formatIsoDate(attempt.submittedAt ?? attempt.updatedAt);
-    return `${base}-오답다시풀기-${date}-result.${extension}`;
-  }
+  const at = attempt.submittedAt ?? attempt.updatedAt;
+  // 랜덤 풀기는 같은 날 여러 번 풀 수 있어 시각까지 넣는다(콜론은 파일 이름에 쓸 수 없다).
+  const stamp = isRandomAttempt(attempt)
+    ? formatIsoDateTime(at).replace(" ", "-").replace(":", "")
+    : formatIsoDate(at);
+  if (attempt.retryOf) return `${base}-오답다시풀기-${stamp}-result.${extension}`;
+  if (isRandomAttempt(attempt)) return `${base}-${stamp}-result.${extension}`;
   return `${base}${round ? `-${round}회차` : ""}-result.${extension}`;
 }
 
@@ -114,6 +117,7 @@ export function buildResultMarkdown(
     const grade = gradeByQuestionId.get(question.id);
     const label = !grade?.isAnswered ? "미응답" : grade.isCorrect ? "정답" : "오답";
     lines.push(`### ${question.questionNumber}. ${question.text} (${label})`);
+    if (question.sourceLabel) lines.push(`- 출처: ${question.sourceLabel}`);
     const selected = grade?.selectedAnswers ?? [];
     lines.push(`- 내 선택: ${selected.length > 0 ? selected.join(", ") : "없음"} · 정답: ${question.correctAnswers.join(", ")}`);
     const previous = roundResultsFor(question.id, upToThis.filter((r) => r.round < (round ?? 0)));
@@ -156,6 +160,7 @@ export function buildResultJson(
       const grade = gradeByQuestionId.get(question.id);
       return {
         questionNumber: question.questionNumber,
+        ...(question.sourceLabel ? { sourceLabel: question.sourceLabel } : {}),
         text: question.text,
         category: question.category ?? null,
         difficulty: question.difficulty,

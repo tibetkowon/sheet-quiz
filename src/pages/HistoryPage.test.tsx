@@ -312,3 +312,49 @@ describe("HistoryPage", () => {
     });
   });
 });
+
+describe("HistoryPage 랜덤 풀기 기록", () => {
+  afterEach(() => vi.restoreAllMocks());
+  beforeEach(mockAuthenticated);
+
+  const random = (overrides: Partial<StudyAttempt> = {}) =>
+    makeAttempt({
+      id: "rnd",
+      spreadsheetId: "random:cert-1",
+      sheetTabId: "random:cert-1",
+      spreadsheetName: "랜덤 20문항",
+      sheetTabName: "",
+      ...overrides,
+    });
+
+  it("회차 없이 표시하고 둘째 줄이 구분자로 시작하지 않는다", async () => {
+    vi.spyOn(attemptRepo, "listAttemptsByUser").mockResolvedValue([random()]);
+    renderPage();
+    const button = await screen.findByRole("button", {
+      name: `AWS · 랜덤 20문항 ${DATE} 이어서 풀기`,
+    });
+    const card = button.closest("li")!;
+    expect(card).not.toHaveTextContent("회차");
+    expect(card).toHaveTextContent(/진행 중 · 0\/0/);
+    const supporting = within(card).getByText(/진행 중/);
+    expect(supporting.textContent!.startsWith(" · ")).toBe(false);
+    expect(supporting.textContent).not.toMatch(/ ·\s+·/);
+  });
+
+  it("랜덤 풀기의 오답 다시 풀기는 문항 수를 보여준다", async () => {
+    vi.spyOn(attemptRepo, "listAttemptsByUser").mockResolvedValue([
+      random({ id: "r2", retryOf: "rnd", progress: [] }),
+    ]);
+    renderPage();
+    expect(await screen.findByText(/오답 다시 풀기 0문항/)).toBeInTheDocument();
+  });
+
+  it("같은 폴더의 랜덤 풀기와 일반 기록이 섞여도 일반 기록 회차는 그대로다", async () => {
+    vi.spyOn(attemptRepo, "listAttemptsByUser").mockResolvedValue([
+      random({ updatedAt: "2026-09-05T00:00:00.000Z" }),
+      makeAttempt(),
+    ]);
+    renderPage();
+    expect(await screen.findByRole("button", { name: row("이어서 풀기") })).toBeInTheDocument();
+  });
+});
