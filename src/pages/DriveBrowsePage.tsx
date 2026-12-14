@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Item } from "@astryxdesign/core/Item";
 import { Link } from "@astryxdesign/core/Link";
@@ -209,6 +210,16 @@ export default function DriveBrowsePage() {
     <PageContainer maxWidth="48rem">
       <Breadcrumb items={breadcrumbItems} />
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+      {!loading && currentFolderId && files.length > 0 && (
+        <div className="mb-4">
+          <Button
+            label="시험 정답 공식"
+            variant="secondary"
+            size="sm"
+            onClick={() => navigate(`/folders/${currentFolderId}/takeaways`)}
+          />
+        </div>
+      )}
       {loading ? (
         <LoadingIndicator />
       ) : folders.length === 0 && files.length === 0 ? (

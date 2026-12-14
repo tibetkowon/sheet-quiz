@@ -87,6 +87,7 @@ docs/
 ```
 /                                시작 화면 (로그인 상태별 분기)
 /folders/:folderId?              Drive 폴더 탐색 (최상위 미선택 시 선택 화면)
+/folders/:folderId/takeaways     폴더의 시험 정답 공식 모아보기
 /sheets/:spreadsheetId/tabs      탭 선택 (유효 탭이 여러 개일 때)
 /sheets/:spreadsheetId/validate  검증 결과
 /quiz/:attemptId                 문제풀이
@@ -96,6 +97,12 @@ docs/
 /history                         저장된 풀이 기록
 /settings                        설정
 ```
+
+**시험 정답 공식 모아보기**는 화면을 열 때마다 폴더 바로 아래의 시트 파일을 하나씩 읽어
+(`src/sheets/folderQuestions.ts`) 문제의 `keyPoints`를 분류별로 묶어 보여준다. 어디에도
+저장하지 않고, 하위 폴더는 읽지 않는다. 검증 오류가 있거나 읽지 못한 파일(탭)은 빼고 이름과
+이유를 알린다. Sheets 읽기 한도(분당 60회)에 걸리면(429) 2^n초(+무작위 1초 이내)씩 최대 6번
+기다려 다시 시도하고, 그래도 안 되면 읽지 못한 나머지 파일을 제외 목록에 넣는다.
 
 `attemptId`는 1회차에 한해 `googleUserId + spreadsheetId + sheetTabId + fingerprint`로
 만든 안정적 키다(8절 참고). 이후 회차와 오답 다시 풀기는 같은 기본 키에 `:시작시각(ms)`을
