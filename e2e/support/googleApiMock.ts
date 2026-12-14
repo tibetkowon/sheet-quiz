@@ -9,7 +9,8 @@ interface MockTokenClientConfig {
 export async function mockGoogleApis(
   page: Page,
   sub = `mock-user-${randomUUID()}`,
-  options: { extraKeyPoint?: string } = {},
+  // secondFileName을 주면 AWS 폴더에 두 번째 시험 파일(sheet-2)이 생긴다. 다른 spec은 영향이 없다.
+  options: { extraKeyPoint?: string; secondFileName?: string } = {},
 ) {
   await page.addInitScript(() => {
     (window as unknown as { google: unknown }).google = {
@@ -40,7 +41,12 @@ export async function mockGoogleApis(
 
     if (isSpreadsheetQuery) {
       const files = url.includes("%27cert-1%27+in+parents")
-        ? [{ id: "sheet-1", name: "실전 모의고사 1", modifiedTime: "2026-09-01T00:00:00.000Z" }]
+        ? [
+            { id: "sheet-1", name: "실전 모의고사 1", modifiedTime: "2026-09-01T00:00:00.000Z" },
+            ...(options.secondFileName
+              ? [{ id: "sheet-2", name: options.secondFileName, modifiedTime: "2026-09-02T00:00:00.000Z" }]
+              : []),
+          ]
         : [];
       route.fulfill({
         status: 200,
@@ -144,6 +150,25 @@ export async function mockGoogleApis(
         ];
     return route.fulfill({ json: { values } });
   });
+
+  if (options.secondFileName) {
+    await page.route("https://sheets.googleapis.com/v4/spreadsheets/sheet-2?*", (route) =>
+      route.fulfill({
+        json: { sheets: [{ properties: { sheetId: 0, title: "문제은행" } }] },
+      }),
+    );
+    await page.route("https://sheets.googleapis.com/v4/spreadsheets/sheet-2/values/*", (route) =>
+      route.fulfill({
+        json: {
+          values: [
+            ["번호", "분류", "난이도", "유형", "문제", "보기 A", "보기 B", "보기 C", "보기 D", "정답", "해설"],
+            ["1", "네트워크", "EASY", "SINGLE", "VPC란?", "가상 네트워크", "저장소", "DB", "큐", "A", "해설3"],
+            ["2", "보안", "EASY", "SINGLE", "IAM이란?", "접근 관리", "저장소", "DB", "큐", "A", "해설4"],
+          ],
+        },
+      }),
+    );
+  }
 
   return sub;
 }

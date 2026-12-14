@@ -86,4 +86,12 @@ describe("summarizeAttemptsBySheet", () => {
     ]).get("sheet-1");
     expect(status).toEqual({ attemptedTabs: 1, submittedTabs: 1, inProgressTabs: 0 });
   });
+
+  it("랜덤 풀기는 파일별 집계에 영향을 주지 않는다", () => {
+    const summary = summarizeAttemptsBySheet([
+      makeAttempt({ id: "a", spreadsheetId: "sheet-1", submittedAt: submitted }),
+      makeAttempt({ id: "r", spreadsheetId: "random:cert-1", sheetTabId: "random:cert-1" }),
+    ]);
+    expect(summary.get("sheet-1")).toEqual({ attemptedTabs: 1, submittedTabs: 1, inProgressTabs: 0 });
+  });
 });

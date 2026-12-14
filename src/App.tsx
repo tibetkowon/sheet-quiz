@@ -7,6 +7,7 @@ import StartPage from "./pages/StartPage";
 import TopFolderSelectPage from "./pages/TopFolderSelectPage";
 import DriveBrowsePage from "./pages/DriveBrowsePage";
 import FolderTakeawaysPage from "./pages/FolderTakeawaysPage";
+import RandomQuizPage from "./pages/RandomQuizPage";
 import SheetTabSelectPage from "./pages/SheetTabSelectPage";
 import SheetValidationPage from "./pages/SheetValidationPage";
 import KeywordsPage from "./pages/KeywordsPage";
@@ -32,6 +33,7 @@ export default function App() {
                 <Route path="/folders" element={<DriveBrowsePage />} />
                 <Route path="/folders/:folderId" element={<DriveBrowsePage />} />
                 <Route path="/folders/:folderId/takeaways" element={<FolderTakeawaysPage />} />
+                <Route path="/folders/:folderId/random" element={<RandomQuizPage />} />
                 <Route path="/sheets/:spreadsheetId/tabs" element={<SheetTabSelectPage />} />
                 <Route path="/sheets/:spreadsheetId/validate" element={<SheetValidationPage />} />
                 <Route path="/sheets/:spreadsheetId/keywords" element={<KeywordsPage />} />

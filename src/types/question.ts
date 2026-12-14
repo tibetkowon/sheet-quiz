@@ -23,4 +23,6 @@ export interface Question {
   keyPoints?: string[];
   relatedTopics?: string[];
   sourceUrl?: string;
+  // 랜덤 풀기에서 번호를 다시 매기기 전의 출처(예: `실전 모의고사 1 · 8번`).
+  sourceLabel?: string;
 }

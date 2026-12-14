@@ -141,9 +141,10 @@ export default function DriveBrowsePage() {
     });
   };
 
+  const certificationFolderName =
+    trail.length > 0 ? trail[trail.length - 1].name : (topFolder?.folderName ?? "");
+
   const openFile = (file: DriveFile) => {
-    const certificationFolderName =
-      trail.length > 0 ? trail[trail.length - 1].name : (topFolder?.folderName ?? "");
     navigate(`/sheets/${file.id}/tabs`, {
       state: {
         fileName: file.name,
@@ -211,12 +212,22 @@ export default function DriveBrowsePage() {
       <Breadcrumb items={breadcrumbItems} />
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
       {!loading && currentFolderId && files.length > 0 && (
-        <div className="mb-4">
+        <div className="mb-4 flex flex-wrap gap-2">
           <Button
             label="시험 정답 공식"
             variant="secondary"
             size="sm"
             onClick={() => navigate(`/folders/${currentFolderId}/takeaways`)}
+          />
+          <Button
+            label="랜덤 풀기"
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              navigate(`/folders/${currentFolderId}/random`, {
+                state: { folderName: certificationFolderName },
+              })
+            }
           />
         </div>
       )}

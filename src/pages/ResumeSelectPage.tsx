@@ -8,7 +8,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import { createNewAttempt, restartAttempt } from "../quiz/attemptActions";
-import { attemptTitle, isSubmitted } from "../quiz/attemptRounds";
+import { attemptTitle, isRandomAttempt, isSubmitted } from "../quiz/attemptRounds";
 import { summarizeProgress } from "../quiz/navigation";
 import type { StudyAttempt } from "../types/studyAttempt";
 import { clampAttemptIndex } from "../quiz/clampAttemptIndex";
@@ -126,7 +126,7 @@ export default function ResumeSelectPage() {
                 variant="primary"
                 onClick={() => navigate(`/results/${attempt.id}`)}
               />
-              {!attempt.retryOf && (
+              {!attempt.retryOf && !isRandomAttempt(attempt) && (
                 <Button
                   label={pending === "new" ? "만드는 중…" : "새 회차로 풀기"}
                   isDisabled={pending !== null}

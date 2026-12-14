@@ -1,4 +1,4 @@
-import { Route, Routes, useParams } from "react-router-dom";
+import { Route, Routes, useLocation, useParams } from "react-router-dom";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,6 +58,12 @@ function TakeawaysStub() {
   return <div>{`정답 공식 화면 ${folderId}`}</div>;
 }
 
+function RandomStub() {
+  const { folderId } = useParams<{ folderId: string }>();
+  const state = useLocation().state as { folderName?: string } | null;
+  return <div>{`랜덤 화면 ${folderId} ${state?.folderName}`}</div>;
+}
+
 function renderBrowse() {
   return renderWithConnectedAuth(
     <Routes>
@@ -65,6 +71,7 @@ function renderBrowse() {
       <Route path="/folders/:folderId" element={<DriveBrowsePage />} />
       <Route path="/sheets/:spreadsheetId/tabs" element={<div>탭 선택 화면</div>} />
       <Route path="/folders/:folderId/takeaways" element={<TakeawaysStub />} />
+      <Route path="/folders/:folderId/random" element={<RandomStub />} />
     </Routes>,
     ["/folders"],
   );
@@ -258,6 +265,53 @@ describe("DriveBrowsePage", () => {
       await screen.findByText("1주차");
 
       expect(screen.queryByRole("button", { name: "시험 정답 공식" })).toBeNull();
+    });
+  });
+
+  describe("랜덤 풀기 button", () => {
+    const sheetFile = { id: "sheet-1", name: "실전 모의고사 1", modifiedTime: "2026-09-01T00:00:00.000Z" };
+
+    it("최상위 폴더에서는 최상위 폴더 이름을 넘긴다", async () => {
+      mockAuthenticated();
+      mockTopFolder();
+      vi.spyOn(driveClient, "listChildFolders").mockResolvedValue([]);
+      vi.spyOn(driveClient, "listSheetFiles").mockResolvedValue([sheetFile]);
+
+      renderBrowse();
+      await userEvent.click(await screen.findByRole("button", { name: "랜덤 풀기" }));
+
+      expect(await screen.findByText("랜덤 화면 top-1 AWS")).toBeInTheDocument();
+    });
+
+    it("하위 폴더에서는 그 폴더의 id와 이름을 넘긴다", async () => {
+      mockAuthenticated();
+      mockTopFolder();
+      vi.spyOn(driveClient, "listChildFolders").mockResolvedValue([
+        { id: "sub-1", name: "1주차", modifiedTime: "2026-09-01T00:00:00.000Z" },
+      ]);
+      vi.spyOn(driveClient, "listSheetFiles").mockImplementation(async (_token, parentId) =>
+        parentId === "sub-1" ? [sheetFile] : [],
+      );
+
+      renderBrowse();
+      await userEvent.click(await screen.findByText("1주차"));
+      await userEvent.click(await screen.findByRole("button", { name: "랜덤 풀기" }));
+
+      expect(await screen.findByText("랜덤 화면 sub-1 1주차")).toBeInTheDocument();
+    });
+
+    it("시트 파일이 없는 폴더에서는 보이지 않는다", async () => {
+      mockAuthenticated();
+      mockTopFolder();
+      vi.spyOn(driveClient, "listChildFolders").mockResolvedValue([
+        { id: "sub-1", name: "1주차", modifiedTime: "2026-09-01T00:00:00.000Z" },
+      ]);
+      vi.spyOn(driveClient, "listSheetFiles").mockResolvedValue([]);
+
+      renderBrowse();
+      await screen.findByText("1주차");
+
+      expect(screen.queryByRole("button", { name: "랜덤 풀기" })).toBeNull();
     });
   });
 
