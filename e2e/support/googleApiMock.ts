@@ -6,7 +6,11 @@ interface MockTokenClientConfig {
 }
 
 // Emulator는 같은 sub(와 같은 email)를 같은 사용자로 묶으므로 병렬 테스트끼리 섞이지 않게 테스트마다 고유 sub·email을 쓴다.
-export async function mockGoogleApis(page: Page, sub = `mock-user-${randomUUID()}`) {
+export async function mockGoogleApis(
+  page: Page,
+  sub = `mock-user-${randomUUID()}`,
+  options: { extraKeyPoint?: string } = {},
+) {
   await page.addInitScript(() => {
     (window as unknown as { google: unknown }).google = {
       accounts: {
@@ -114,7 +118,8 @@ export async function mockGoogleApis(page: Page, sub = `mock-user-${randomUUID()
             "문제 이해: EC2의 정의를 묻는다 ¶ 조건 분석: 서버를 빌려 쓴다는 문구에서 B, C, D가 탈락한다 ¶ 정답인 이유: EC2는 가상서버다 " +
               "가".repeat(60),
             "(저장소는 S3) EC2는 저장소가 아니다",
-            "가상 서버 ➡️ EC2 ¶ 객체 저장 ➡️ S3",
+            "가상 서버 ➡️ EC2 ¶ 객체 저장 ➡️ S3" +
+              (options.extraKeyPoint ? ` ¶ ${options.extraKeyPoint}` : ""),
             "EC2: 인스턴스 유형 ¶ Auto Scaling: 확장 정책",
             "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/" +
               "very-long-path-segment-".repeat(8),
