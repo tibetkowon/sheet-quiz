@@ -12,8 +12,12 @@ const lines = readFileSync(
   resolve(process.cwd(), "docs/ai-question-generation-prompt.md"),
   "utf8",
 ).split("\n");
-const header = lines.find((line) => line.trim().startsWith("번호\t분류"))!.trim().split("\t");
-const example = lines.find((line) => line.startsWith("1\t"))!.split("\t");
+const header = lines.find((line) => line.trim().startsWith("번호 | 분류"))!.trim().split(" | ");
+const exampleStart = lines.findIndex((line) => line.startsWith("[작성 예시"));
+const exampleLines = lines.slice(exampleStart + 1, lines.indexOf("", exampleStart));
+const example = header.map(
+  (name) => exampleLines.find((line) => line.startsWith(`- ${name}: `))?.slice(name.length + 4) ?? "",
+);
 
 function validate(rows: string[][]) {
   const parsed = parseSheetRows([header, ...rows]);
@@ -21,10 +25,11 @@ function validate(rows: string[][]) {
 }
 
 describe("문제 생성 프롬프트", () => {
-  it("예시 행이 오류와 경고 없이 새 해설 양식으로 읽힌다", () => {
+  it("작성 예시가 오류와 경고 없이 새 해설 양식으로 읽힌다", () => {
     const { questions, issues } = validate([example]);
 
-    expect(example).toHaveLength(header.length);
+    expect(header).toHaveLength(21);
+    expect(example.filter(Boolean)).toHaveLength(exampleLines.length);
     expect(issues).toEqual([]);
     expect(questions[0].explanation.split("\n").map((line) => line.split(":")[0])).toEqual([
       "문제 이해",
