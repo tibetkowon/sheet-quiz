@@ -1,11 +1,10 @@
 // src/pages/QuizPage.tsx
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { CheckboxList, CheckboxListItem } from "@astryxdesign/core/CheckboxList";
-import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Link } from "@astryxdesign/core/Link";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
@@ -14,6 +13,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import type { StudyAttempt } from "../types/studyAttempt";
+import { gradeQuestion } from "../quiz/grading";
 import { clampAttemptIndex } from "../quiz/clampAttemptIndex";
 import { QuizProvider, useQuiz } from "../quiz/QuizContext";
 import { AutosaveIndicator } from "../components/AutosaveIndicator";
@@ -22,6 +22,7 @@ import { LoadingIndicator } from "../components/LoadingIndicator";
 import { PageContainer } from "../components/PageContainer";
 import { ProgressBar } from "../components/ProgressBar";
 import { QuestionNavigatorGrid } from "../components/QuestionNavigatorGrid";
+import { QuestionReview } from "../components/QuestionReview";
 
 export default function QuizPage() {
   const { attemptId } = useParams<{ attemptId: string }>();
@@ -103,6 +104,7 @@ function QuizPageContent() {
     progressSummary,
     autosaveStatus,
     selectAnswer,
+    checkAnswer,
     toggleHeld,
     toggleReviewMarked,
     goToIndex,
@@ -113,15 +115,12 @@ function QuizPageContent() {
     goNextFlagged,
   } = useQuiz();
   const navigate = useNavigate();
-  const [showExplanation, setShowExplanation] = useState(false);
   const [isListOpen, setIsListOpen] = useState(false);
 
   const goSubmit = async () => {
     await saveAttempt(attempt);
     navigate(`/quiz/${attempt.id}/submit`);
   };
-
-  useEffect(() => setShowExplanation(false), [currentIndex]);
 
   const isSingle = currentQuestion.type === "SINGLE";
   const isFirst = currentIndex === 0;
@@ -130,6 +129,22 @@ function QuizPageContent() {
     progressSummary.total > 0 ? (progressSummary.answered / progressSummary.total) * 100 : 0;
   const selected = currentProgress.selectedAnswers;
   const isHeld = currentProgress.status === "SKIPPED";
+  const isChecked = Boolean(currentProgress.checkedAt);
+  const canCheck = selected.length === currentQuestion.requiredAnswerCount;
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const shouldFocusReviewRef = useRef(false);
+
+  // 확인을 누른 직후에만 포커스를 옮긴다. 이미 확인한 문제로 이동할 때는 옮기지 않는다.
+  useEffect(() => {
+    if (!isChecked || !shouldFocusReviewRef.current) return;
+    shouldFocusReviewRef.current = false;
+    reviewRef.current?.querySelector<HTMLElement>("[data-review-result]")?.focus();
+  }, [isChecked]);
+
+  const handleCheck = () => {
+    shouldFocusReviewRef.current = true;
+    checkAnswer();
+  };
   // 시트의 번호가 1부터 시작하지 않으면(예: 31~45) 번호와 전체 개수만으로는 위치를 알 수 없어 몇 번째인지 함께 보여준다.
   const questionLabel =
     currentQuestion.questionNumber === currentIndex + 1
@@ -229,58 +244,63 @@ function QuizPageContent() {
               )}
             </VStack>
 
-            <div className="overflow-hidden rounded-[var(--radius-container)] [&_[data-astryx-pressable]]:rounded-none [&_[role=radiogroup]]:gap-0 [&_[role=radiogroup]>[data-astryx-pressable]]:px-4 [&_ul]:gap-0 [&_[data-astryx-pressable]]:py-3.5 [&_[data-astryx-pressable]+[data-astryx-pressable]]:shadow-[inset_0_1px_0_0_var(--color-border-emphasized)]">
-              <Card padding={0}>
-                {isSingle ? (
-                  <RadioList
-                    label="보기 선택"
-                    isLabelHidden
-                    value={selected[0] ?? ""}
-                    onChange={selectAnswer}
-                  >
-                    {currentQuestion.options.map((option) => (
-                      <RadioListItem key={option.key} value={option.key} label={option.text} />
-                    ))}
-                  </RadioList>
-                ) : (
-                  <CheckboxList
-                    label="보기 선택"
-                    isLabelHidden
-                    value={selected}
-                    onChange={(next) => {
-                      // 목록 전체가 아니라 바뀐 보기 하나만 토글 동작에 넘긴다.
-                      const changed = currentQuestion.options.find(
-                        (option) => next.includes(option.key) !== selected.includes(option.key),
-                      );
-                      if (changed) selectAnswer(changed.key);
-                    }}
-                  >
-                    {currentQuestion.options.map((option) => (
-                      <CheckboxListItem
-                        key={option.key}
-                        value={option.key}
-                        // 문자열 라벨은 한 줄로 잘려서, 긴 보기를 끝까지 읽을 수 있게 요소로 감싼다.
-                        label={<span className="whitespace-normal">{option.text}</span>}
-                      />
-                    ))}
-                  </CheckboxList>
-                )}
-              </Card>
-            </div>
-
-            <Card padding={3}>
-              <Collapsible
-                trigger="해설 보기"
-                isOpen={showExplanation}
-                onOpenChange={setShowExplanation}
-              >
-                <div className="pt-3">
-                  <Text color="secondary" as="p">
-                    {currentQuestion.explanation}
-                  </Text>
+            {isChecked ? (
+              <div ref={reviewRef}>
+                <QuestionReview
+                  key={currentQuestion.id}
+                  question={currentQuestion}
+                  grade={gradeQuestion(currentQuestion, currentProgress)}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="overflow-hidden rounded-[var(--radius-container)] [&_[data-astryx-pressable]]:rounded-none [&_[role=radiogroup]]:gap-0 [&_[role=radiogroup]>[data-astryx-pressable]]:px-4 [&_ul]:gap-0 [&_[data-astryx-pressable]]:py-3.5 [&_[data-astryx-pressable]+[data-astryx-pressable]]:shadow-[inset_0_1px_0_0_var(--color-border-emphasized)]">
+                  <Card padding={0}>
+                    {isSingle ? (
+                      <RadioList
+                        label="보기 선택"
+                        isLabelHidden
+                        value={selected[0] ?? ""}
+                        onChange={selectAnswer}
+                      >
+                        {currentQuestion.options.map((option) => (
+                          <RadioListItem key={option.key} value={option.key} label={option.text} />
+                        ))}
+                      </RadioList>
+                    ) : (
+                      <CheckboxList
+                        label="보기 선택"
+                        isLabelHidden
+                        value={selected}
+                        onChange={(next) => {
+                          // 목록 전체가 아니라 바뀐 보기 하나만 토글 동작에 넘긴다.
+                          const changed = currentQuestion.options.find(
+                            (option) => next.includes(option.key) !== selected.includes(option.key),
+                          );
+                          if (changed) selectAnswer(changed.key);
+                        }}
+                      >
+                        {currentQuestion.options.map((option) => (
+                          <CheckboxListItem
+                            key={option.key}
+                            value={option.key}
+                            // 문자열 라벨은 한 줄로 잘려서, 긴 보기를 끝까지 읽을 수 있게 요소로 감싼다.
+                            label={<span className="whitespace-normal">{option.text}</span>}
+                          />
+                        ))}
+                      </CheckboxList>
+                    )}
+                  </Card>
                 </div>
-              </Collapsible>
-            </Card>
+                <Button
+                  label="정답 확인"
+                  variant="primary"
+                  width="100%"
+                  isDisabled={!canCheck}
+                  onClick={handleCheck}
+                />
+              </>
+            )}
           </VStack>
         </div>
 
@@ -306,6 +326,7 @@ function QuizPageContent() {
             label="나중에 풀기"
             size="lg"
             width="100%"
+            isDisabled={isChecked}
             aria-pressed={isHeld}
             onClick={toggleHeld}
           />

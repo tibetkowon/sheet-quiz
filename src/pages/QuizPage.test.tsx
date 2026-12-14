@@ -293,24 +293,120 @@ describe("QuizPage", () => {
     expect(screen.queryByText(/31 \/ 2/)).not.toBeInTheDocument();
   });
 
-  it("opens the explanation from a full-width trigger and closes it when moving to another question", async () => {
-    await saveAttempt(makeAttempt([makeQuestion("q1", 1), makeQuestion("q2", 2)]));
+  describe("정답 확인", () => {
+    const checkButton = () => screen.getByRole("button", { name: "정답 확인" });
 
-    renderQuiz("attempt-1");
-    await waitFor(() => screen.getByText("문제 1"));
+    it("확인 전에는 정답과 해설이 DOM에 없고 답을 고르기 전에는 확인 버튼이 비활성입니다", async () => {
+      await saveAttempt(makeAttempt([makeQuestion("q1", 1)]));
+      renderQuiz("attempt-1");
+      await waitFor(() => screen.getByText("문제 1"));
 
-    const trigger = screen.getByRole("button", { name: "해설 보기" });
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("해설 1")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "해설 보기" })).not.toBeInTheDocument();
+      expect(checkButton()).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(screen.getByText("보기 B"));
+      expect(checkButton()).not.toHaveAttribute("aria-disabled", "true");
+      expect(screen.queryByText("해설 1")).not.toBeInTheDocument();
+      expect(screen.queryByText(/정답: /)).not.toBeInTheDocument();
+    });
 
-    await userEvent.click(screen.getByRole("button", { name: "다음" }));
-    await screen.findByText("문제 2");
-    expect(screen.getByRole("button", { name: "해설 보기" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    it("복수 정답은 필요한 개수를 골라야 확인 버튼이 활성화됩니다", async () => {
+      await saveAttempt(makeAttempt([makeMultiQuestion("q1", 1)]));
+      renderQuiz("attempt-1");
+      await waitFor(() => screen.getByText("문제 1"));
+
+      await userEvent.click(screen.getByText("보기 A"));
+      expect(checkButton()).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(screen.getByText("보기 C"));
+      expect(checkButton()).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("확인하면 보기 입력이 해설 화면으로 바뀌고 결과 영역으로 포커스가 옮겨집니다", async () => {
+      await saveAttempt(makeAttempt([makeQuestion("q1", 1)]));
+      renderQuiz("attempt-1");
+      await waitFor(() => screen.getByText("문제 1"));
+
+      await userEvent.click(screen.getByText("보기 B"));
+      await userEvent.click(checkButton());
+
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "정답 확인" })).not.toBeInTheDocument();
+      expect(screen.getByText("해설 1")).toBeInTheDocument();
+      expect(screen.getByText("내 선택: B")).toBeInTheDocument();
+      expect(document.activeElement).toHaveAttribute("data-review-result");
+    });
+
+    it("다른 문제를 다녀와도 유지되고, 이미 확인한 문제로 돌아가도 포커스를 옮기지 않습니다", async () => {
+      await saveAttempt(makeAttempt([makeQuestion("q1", 1), makeQuestion("q2", 2)]));
+      renderQuiz("attempt-1");
+      await waitFor(() => screen.getByText("문제 1"));
+      await userEvent.click(screen.getByText("보기 A"));
+      await userEvent.click(checkButton());
+
+      await userEvent.click(screen.getByRole("button", { name: "다음" }));
+      await screen.findByText("문제 2");
+      expect(screen.queryByText("해설 1")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "이전" }));
+
+      expect(await screen.findByText("해설 1")).toBeInTheDocument();
+      expect(document.activeElement).not.toHaveAttribute("data-review-result");
+    });
+
+    it("확인한 문제는 나중에 풀기를 쓸 수 없지만 다시 볼 문제 표시는 바꿀 수 있습니다", async () => {
+      await saveAttempt(makeAttempt([makeQuestion("q1", 1)]));
+      renderQuiz("attempt-1");
+      await waitFor(() => screen.getByText("문제 1"));
+      await userEvent.click(screen.getByText("보기 A"));
+      await userEvent.click(checkButton());
+
+      expect(screen.getByRole("button", { name: "나중에 풀기" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      const flag = screen.getByRole("button", { name: "다시 볼 문제로 표시" });
+      await userEvent.click(flag);
+      expect(flag).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("한 문제에서 접은 구역이 다음에 확인한 문제에서는 펼쳐져 있습니다", async () => {
+      const attempt = makeAttempt([makeQuestion("q1", 1), makeQuestion("q2", 2)]);
+      await saveAttempt({
+        ...attempt,
+        progress: attempt.progress.map((p) => ({
+          ...p,
+          selectedAnswers: ["A"],
+          status: "ANSWERED" as const,
+          checkedAt: "2026-09-04T00:01:00.000Z",
+        })),
+      });
+      renderQuiz("attempt-1");
+      const section = () => screen.getByRole("button", { name: "해설" });
+      await waitFor(() => screen.getByText("문제 1"));
+      await userEvent.click(section());
+      expect(section()).toHaveAttribute("aria-expanded", "false");
+
+      await userEvent.click(screen.getByRole("button", { name: "다음" }));
+      await screen.findByText("문제 2");
+      expect(section()).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("확인한 기록을 다시 열어도 해설 화면으로 보입니다", async () => {
+      const attempt = makeAttempt([makeQuestion("q1", 1)]);
+      await saveAttempt({
+        ...attempt,
+        progress: [
+          {
+            ...attempt.progress[0],
+            selectedAnswers: ["A"],
+            status: "ANSWERED",
+            checkedAt: "2026-09-04T00:01:00.000Z",
+          },
+        ],
+      });
+      renderQuiz("attempt-1");
+
+      expect(await screen.findByText("해설 1")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "정답 확인" })).not.toBeInTheDocument();
+    });
   });
 
   it("읽기에 실패하면 오류와 다시 시도 버튼을 보여주고 다시 시도하면 불러옵니다", async () => {

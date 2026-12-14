@@ -13,6 +13,7 @@ import { useLatestRequest } from "../app/useLatestRequest";
 import { getAttempt } from "../storage/attemptRepo";
 import { computeStudyResult, gradeAttempt } from "../quiz/grading";
 import { buildResultJson, buildResultMarkdown, downloadTextFile } from "../quiz/export";
+import { QuestionReview } from "../components/QuestionReview";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingIndicator } from "../components/LoadingIndicator";
 import { ProgressBar } from "../components/ProgressBar";
@@ -229,45 +230,7 @@ function ResultsPageContent({
                 >
                   {/* 접힌 문제의 상세는 DOM에 두지 않는다(문제가 많은 시트에서 화면이 무거워지지 않도록). */}
                   {expandedId === question.id && (
-                    <VStack gap={2} paddingBlockStart={3}>
-                      {question.options.map((option) => {
-                        const isCorrectOption = grade.correctAnswers.includes(option.key);
-                        const isSelected = grade.selectedAnswers.includes(option.key);
-                        return (
-                          <Card
-                            key={option.key}
-                            padding={3}
-                            variant={isCorrectOption ? "green" : isSelected ? "red" : "default"}
-                          >
-                            <VStack gap={1} align="start">
-                              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                <Text type="code">{option.key}</Text>
-                                <Text>{option.text}</Text>
-                                {isCorrectOption && <Badge variant="success" label="정답" />}
-                                {isSelected && !isCorrectOption && (
-                                  <Badge variant="error" label="선택함" />
-                                )}
-                              </div>
-                              {option.explanation && (
-                                <Text type="supporting" as="p">
-                                  {option.explanation}
-                                </Text>
-                              )}
-                            </VStack>
-                          </Card>
-                        );
-                      })}
-                      {question.explanation && (
-                        <Card variant="muted" padding={3}>
-                          <VStack gap={1} align="start">
-                            <Text weight="semibold" as="div" display="block">
-                              해설
-                            </Text>
-                            <Text as="p">{question.explanation}</Text>
-                          </VStack>
-                        </Card>
-                      )}
-                    </VStack>
+                    <QuestionReview question={question} grade={grade} />
                   )}
                 </Collapsible>
               </Card>
