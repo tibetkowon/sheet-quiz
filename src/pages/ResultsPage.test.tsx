@@ -31,8 +31,8 @@ function makeQuestion(
     requiredAnswerCount: 1,
     text: `문제 ${questionNumber} 본문`,
     options: [
-      { key: "A", text: "정답 보기", explanation: "A가 정답인 이유" },
-      { key: "B", text: "오답 보기", explanation: "B가 오답인 이유" },
+      { key: "A", text: "정답 보기", explanation: "A 보기 설명" },
+      { key: "B", text: "오답 보기", explanation: "B 보기 설명" },
     ],
     correctAnswers: ["A"],
     explanation: `문제 ${questionNumber} 해설`,
@@ -211,8 +211,10 @@ describe("ResultsPage", () => {
 
     await userEvent.click(screen.getByText("문제 2 본문"));
 
-    expect(screen.getByText("A가 정답인 이유")).toBeInTheDocument();
+    expect(screen.getByText(/A 보기 설명/)).toBeInTheDocument();
     expect(screen.getByText("B가 오답인 이유")).toBeInTheDocument();
+    expect(screen.getByText("B 보기 설명")).toBeInTheDocument();
+    expect(screen.getByText("내 선택: B")).toBeInTheDocument();
   });
 
   it("labels the question explanation so it is not mistaken for an option hint", async () => {
@@ -220,12 +222,12 @@ describe("ResultsPage", () => {
 
     renderResults("attempt-1");
     await waitFor(() => screen.getByText("문제 2 본문"));
-    expect(screen.queryByText("해설")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "해설" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByText("문제 2 본문"));
 
-    const label = screen.getByText("해설");
-    expect(label.parentElement).toHaveTextContent("문제 2 해설");
+    expect(screen.getByRole("button", { name: "해설" })).toBeInTheDocument();
+    expect(screen.getByText("문제 2 해설")).toBeInTheDocument();
   });
 
   it("downloads a Markdown file with the score when Markdown 다운로드 is clicked", async () => {

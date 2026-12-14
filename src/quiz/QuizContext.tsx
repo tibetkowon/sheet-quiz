@@ -24,6 +24,7 @@ import {
   summarizeProgress,
 } from "./navigation";
 import {
+  checkAnswer as checkAnswerAction,
   markFirstViewed,
   toggleHeld as toggleHeldAction,
   moveToIndex,
@@ -44,6 +45,7 @@ interface QuizContextValue {
   progressSummary: ProgressSummary;
   autosaveStatus: AutosaveStatus;
   selectAnswer: (optionKey: string) => void;
+  checkAnswer: () => void;
   toggleHeld: () => void;
   toggleReviewMarked: () => void;
   goToIndex: (index: number) => void;
@@ -142,6 +144,7 @@ export function QuizProvider({
           : toggleMultipleAnswer(prev, currentQuestion.id, optionKey),
       );
     },
+    checkAnswer: () => setAttempt((prev) => checkAnswerAction(prev, currentQuestion.id)),
     toggleHeld: () => setAttempt((prev) => toggleHeldAction(prev, currentQuestion.id)),
     toggleReviewMarked: () =>
       setAttempt((prev) => toggleReviewMarkedAction(prev, currentQuestion.id)),

@@ -326,4 +326,54 @@ describe("validateQuestions", () => {
     expect(typeof questions[0].id).toBe("string");
     expect(questions[0].id.length).toBeGreaterThan(0);
   });
+
+  describe("구조화된 해설 칸", () => {
+    const EXTENDED_HEADER = [...VALID_HEADER, "보기 A 해설", "핵심 키워드", "관련 주제"];
+    function runExtended(explanation: string, optionExplanation: string, keyPoints: string, related: string) {
+      const { headerIndex, rows } = parseSheetRows([
+        EXTENDED_HEADER,
+        ["1", "분류", "MEDIUM", "SINGLE", "문제", "A", "B", "", "", "A", explanation, optionExplanation, keyPoints, related],
+      ]);
+      return validateQuestions(headerIndex, rows, CONTEXT).questions[0];
+    }
+
+    it("¶를 줄바꿈으로 바꾸고 주변 공백을 정리합니다", () => {
+      const q = runExtended("가 ¶ 나", "x ¶ y", "", "");
+      expect(q.explanation).toBe("가\n나");
+      expect(q.options[0].explanation).toBe("x\ny");
+    });
+
+    it("¶로 나눈 공식 두 개는 2개이고 쉼표는 나누지 않습니다", () => {
+      const q = runExtended("해설", "", "A, B ➡️ EC2 ¶ C ➡️ S3, EFS", "");
+      expect(q.keyPoints).toEqual(["A, B ➡️ EC2", "C ➡️ S3, EFS"]);
+    });
+
+    it("줄바꿈과 ➡가 없으면 쉼표로 나눕니다", () => {
+      const q = runExtended("해설", "", "EC2, S3", "IAM, VPC");
+      expect(q.keyPoints).toEqual(["EC2", "S3"]);
+      expect(q.relatedTopics).toEqual(["IAM", "VPC"]);
+    });
+
+    it("공식이 한 줄뿐이면 쉼표로 조각내지 않습니다", () => {
+      const q = runExtended("해설", "", "A ➡️ DynamoDB, EFS, S3", "");
+      expect(q.keyPoints).toEqual(["A ➡️ DynamoDB, EFS, S3"]);
+    });
+
+    it("쉼표가 든 `키워드: 설명` 한 개는 조각내지 않습니다", () => {
+      const q = runExtended("해설", "", "", "DynamoDB: 용량 모드, TTL");
+      expect(q.relatedTopics).toEqual(["DynamoDB: 용량 모드, TTL"]);
+    });
+
+    it("\r\n, 빈 줄, 공백을 정리하고 관련 주제도 같은 규칙을 씁니다", () => {
+      const q = runExtended("해설", "", "a ➡ b\r\n\r\n  c ➡ d  ", "키워드: 설명, 더 ¶ 다른: 설명");
+      expect(q.keyPoints).toEqual(["a ➡ b", "c ➡ d"]);
+      expect(q.relatedTopics).toEqual(["키워드: 설명, 더", "다른: 설명"]);
+    });
+
+    it("비어 있으면 undefined입니다", () => {
+      const q = runExtended("해설", "", " ¶ ", ",");
+      expect(q.keyPoints).toBeUndefined();
+      expect(q.relatedTopics).toBeUndefined();
+    });
+  });
 });

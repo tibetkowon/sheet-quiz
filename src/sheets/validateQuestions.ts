@@ -64,6 +64,24 @@ function issue(
   };
 }
 
+// AI가 시트에 붙여넣을 때 셀 안 줄바꿈 대신 ¶를 쓴다.
+function normalizeBreaks(text: string | undefined): string {
+  return (text ?? "")
+    .split(/\s*¶\s*/)
+    .join("\n")
+    .trim();
+}
+
+function splitList(text: string | undefined): string[] | undefined {
+  const normalized = normalizeBreaks(text);
+  const separator = /[\r\n➡]|:\s/.test(normalized) ? /\r?\n/ : ",";
+  const items = normalized
+    .split(separator)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
 export function validateQuestions(
   headerIndex: Record<string, number>,
   rows: RawQuestionRow[],
@@ -184,7 +202,7 @@ export function validateQuestions(
         const built = rawOptionTexts.slice(0, lastFilledIndex + 1).map((text, i) => ({
           key: OPTION_LETTERS[i],
           text,
-          explanation: v[`${OPTION_KEYS[i]}_explanation`] || undefined,
+          explanation: normalizeBreaks(v[`${OPTION_KEYS[i]}_explanation`]) || undefined,
         }));
         if (built.length < 2) {
           rowIssues.push(
@@ -376,19 +394,9 @@ export function validateQuestions(
       text: questionText,
       options: questionOptions,
       correctAnswers: rawAnswers,
-      explanation: v.explanation ?? "",
-      keyPoints: v.key_points
-        ? v.key_points
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : undefined,
-      relatedTopics: v.related_topics
-        ? v.related_topics
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : undefined,
+      explanation: normalizeBreaks(v.explanation),
+      keyPoints: splitList(v.key_points),
+      relatedTopics: splitList(v.related_topics),
       sourceUrl: v.source_url || undefined,
     });
   }

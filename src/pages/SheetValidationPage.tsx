@@ -18,6 +18,7 @@ import { downloadTextFile } from "../quiz/export";
 import type { Question } from "../types/question";
 import { createInitialProgress } from "../types/progress";
 import type { StudyAttempt } from "../types/studyAttempt";
+import { refreshExplanations } from "../quiz/attemptActions";
 import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import { DriveReconnectNotice } from "../components/DriveReconnectNotice";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -65,9 +66,7 @@ export default function SheetValidationPage() {
     const accessToken = getAccessToken();
     if (!accessToken) {
       setStatus("error");
-      setLoadError(
-        "Google 연결이 필요합니다. 상단의 '풀이장' 로고를 눌러 다시 연결해주세요.",
-      );
+      setLoadError("Google 연결이 필요합니다. 상단의 '풀이장' 로고를 눌러 다시 연결해주세요.");
       return;
     }
     setStatus("loading");
@@ -110,6 +109,12 @@ export default function SheetValidationPage() {
       const existing = await getAttempt(attemptId);
       if (!isLatest()) return;
       if (existing) {
+        const refreshed = refreshExplanations(existing, questions);
+        if (refreshed !== existing) {
+          // 해설 갱신은 부가 기능이라 저장에 실패해도 기존 기록으로 계속 푼다.
+          await saveAttempt(refreshed).catch((err: unknown) => console.error(err));
+          if (!isLatest()) return;
+        }
         const hasProgress = existing.progress.some((p) => p.status !== "UNSEEN");
         navigate(hasProgress ? `/quiz/${attemptId}/resume` : `/quiz/${attemptId}`);
         return;
