@@ -1,6 +1,6 @@
 // src/pages/QuizPage.tsx
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -14,6 +14,7 @@ import { useLatestRequest } from "../app/useLatestRequest";
 import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import type { StudyAttempt } from "../types/studyAttempt";
 import { gradeQuestion } from "../quiz/grading";
+import { isSubmitted } from "../quiz/attemptRounds";
 import { clampAttemptIndex } from "../quiz/clampAttemptIndex";
 import { QuizProvider, useQuiz } from "../quiz/QuizContext";
 import { AutosaveIndicator } from "../components/AutosaveIndicator";
@@ -85,6 +86,9 @@ export default function QuizPage() {
       </PageContainer>
     );
   }
+
+  // Provider는 열기만 해도 저장하므로 제출본은 띄우기 전에 결과로 보낸다.
+  if (isSubmitted(attempt)) return <Navigate to={`/results/${attempt.id}`} replace />;
 
   return (
     <QuizProvider initialAttempt={attempt}>

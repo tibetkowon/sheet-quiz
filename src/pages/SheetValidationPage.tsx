@@ -19,7 +19,8 @@ import type { Question } from "../types/question";
 import { createInitialProgress } from "../types/progress";
 import type { StudyAttempt } from "../types/studyAttempt";
 import { refreshExplanations } from "../quiz/attemptActions";
-import { getAttempt, saveAttempt } from "../storage/attemptRepo";
+import { listAttemptsByTab, saveAttempt } from "../storage/attemptRepo";
+import { isSubmitted, pickStartAttempt } from "../quiz/attemptRounds";
 import { DriveReconnectNotice } from "../components/DriveReconnectNotice";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingIndicator } from "../components/LoadingIndicator";
@@ -106,7 +107,10 @@ export default function SheetValidationPage() {
     try {
       const fingerprint = createSetFingerprint(questions);
       const attemptId = createAttemptId(googleUserId, spreadsheetId, tabId, fingerprint);
-      const existing = await getAttempt(attemptId);
+      const existing = pickStartAttempt(
+        await listAttemptsByTab(googleUserId, spreadsheetId, tabId),
+        fingerprint,
+      );
       if (!isLatest()) return;
       if (existing) {
         const refreshed = refreshExplanations(existing, questions);
@@ -115,8 +119,8 @@ export default function SheetValidationPage() {
           await saveAttempt(refreshed).catch((err: unknown) => console.error(err));
           if (!isLatest()) return;
         }
-        const hasProgress = existing.progress.some((p) => p.status !== "UNSEEN");
-        navigate(hasProgress ? `/quiz/${attemptId}/resume` : `/quiz/${attemptId}`);
+        const needsChoice = isSubmitted(existing) || existing.progress.some((p) => p.status !== "UNSEEN");
+        navigate(needsChoice ? `/quiz/${existing.id}/resume` : `/quiz/${existing.id}`);
         return;
       }
       const now = new Date().toISOString();

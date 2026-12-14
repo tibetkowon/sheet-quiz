@@ -97,8 +97,10 @@ docs/
 /settings                        설정
 ```
 
-`attemptId`는 `googleUserId + spreadsheetId + sheetTabId + fingerprint`로 만든
-안정적 키다(8절 참고). Vercel 배포를 1차 검증 대상으로 하며 base path는 `/`를
+`attemptId`는 1회차에 한해 `googleUserId + spreadsheetId + sheetTabId + fingerprint`로
+만든 안정적 키다(8절 참고). 이후 회차와 오답 다시 풀기는 같은 기본 키에 `:시작시각(ms)`을
+붙인다(`기본키:1765700000000`). 기본 키는 원본 id 문자열이 아니라 위 구성 요소로 다시
+만들어 접미사가 쌓이지 않는다. Vercel 배포를 1차 검증 대상으로 하며 base path는 `/`를
 가정한다. GitHub Pages(서브경로 + 404 fallback)는 README에 별도 안내만 하고
 지금 단계에서 라우팅 로직을 선제적으로 복잡하게 만들지 않는다.
 
@@ -144,7 +146,7 @@ interface QuestionProgress {
 }
 
 interface StudyAttempt {
-  id: string; // googleUserId + spreadsheetId + sheetTabId + fingerprint
+  id: string; // 1회차: googleUserId + spreadsheetId + sheetTabId + fingerprint, 이후: 그 값 + ":" + 시작시각(ms)
   googleUserId: string;
   spreadsheetId: string;
   spreadsheetName: string;
@@ -162,6 +164,7 @@ interface StudyAttempt {
   progress: QuestionProgress[];
   result?: StudyResult;
   questionSnapshot?: Question[]; // 제출 시점 스냅샷, Sheet 원본 변경/삭제와 무관하게 유지
+  retryOf?: string; // 오답 다시 풀기의 원본 attempt id. 없으면 전체 풀이
 }
 ```
 
@@ -250,8 +253,18 @@ users/{firebaseUid}/topFolder/{googleUserId}   TopFolderSelection
 - 오프라인: SDK `persistentLocalCache`(`persistentMultipleTabManager`). 쓰기는 서버
   응답을 기다리지 않는다("저장됨" = 이 기기에 저장, 동기화 대기).
 - 기기 간 동기화: 화면을 열 때 읽는다(실시간 구독 없음).
+- 회차: 풀이 한 번(회차)이 문서 하나다. 제출본은 읽기 전용이라 '처음부터 다시 풀기'로
+  덮지 않고 '새 회차로 풀기'가 새 문서를 만든다(진행 중 기록의 '처음부터 다시 풀기'만
+  같은 문서를 초기화한다). 회차 번호는 저장하지 않고, 같은 `spreadsheetId + sheetTabId`의
+  `retryOf` 없는 제출본을 `submittedAt` 순으로 1부터 센다(fingerprint가 달라도 이어 센다).
+  진행 중인 기록은 `제출본 수 + 1`로 표시한다. 같은 탭의 기록은
+  `googleUserId`, `spreadsheetId`, `sheetTabId` 동등 조건으로만 조회해 복합 색인이 필요 없다.
+  '풀이 시작'은 같은 fingerprint의 `retryOf` 없는 기록 중 진행 중(가장 최근 `updatedAt`),
+  없으면 가장 최근 제출본을 고르고, 둘 다 없으면 1회차를 만든다. 조회가 실패하면 새
+  문서를 만들지 않는다. 제출본으로 `/quiz/:id`, `/quiz/:id/submit`에 들어오면 저장 없이
+  `/results/:id`로 replace 이동한다.
 - 충돌: 문서 단위 last write wins. 단, 이미 제출된 문서를 제출 전 상태로 덮어쓰지
-  않는다(`allowSubmittedOverwrite` 제외). 기기마다 시계가 달라 `updatedAt`은
+  않는다. 기기마다 시계가 달라 `updatedAt`은
   비교하지 않는다. 두 기기에서 같은 attempt를 동시에 풀면 늦게 저장한 쪽이 이긴다.
 - 문서 크기(1 MiB 한도): JSON 크기가 900 KB를 넘으면 저장하지 않고 탭을 나누라고
   안내한다. 문제 생성 프롬프트는 파일당 100문항, 필드별 글자 수 상한을 둔다.
@@ -272,6 +285,14 @@ users/{firebaseUid}/topFolder/{googleUserId}   TopFolderSelection
 제출 전에도 문제별 '정답 확인'으로 같은 함수를 써서 채점할 수 있다. 확인하면
 `checkedAt`을 기록하고 그 풀이에서 답과 보류 상태를 잠근다('다시 볼 문제' 표시는
 가능). 확인 전에는 정답과 해설을 화면에 만들지 않는다.
+
+'틀린 문제 다시 풀기'는 오답과 미응답(둘 다 오답 처리)만 원본 순서와 번호를 유지한 새
+attempt(`retryOf` = 보고 있는 attempt id)로 만든다. 같은 원본의 진행 중 오답 풀이가
+있으면 새로 만들지 않고 이어 간다. 오답 풀이는 회차에 세지 않고 회차 비교에도 넣지 않는다.
+결과 내보내기는 회차마다 파일 하나(`파일이름-N회차-result.md`, 오답 풀이는
+`파일이름-오답다시풀기-날짜-result.md`)이며, Markdown에는 이 회차까지의 회차 비교와 화면과
+같은 구역 이름의 해설을 넣는다. JSON에는 `round`, `retryOf`, 문제별 보기 해설과 `keyPoints`가
+더해진다.
 
 ## 11. 디자인 시스템
 

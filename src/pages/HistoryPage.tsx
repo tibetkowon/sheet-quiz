@@ -8,14 +8,33 @@ import { Link } from "@astryxdesign/core/Link";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useAuth } from "../auth/AuthContext";
-import { formatIsoDate } from "../app/formatDate";
+import { formatIsoDateTime } from "../app/formatDate";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingIndicator } from "../components/LoadingIndicator";
 import { PageContainer } from "../components/PageContainer";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { deleteAttempt, listAttemptsByUser } from "../storage/attemptRepo";
+import { attemptTitle, computeRounds, type RoundInfo } from "../quiz/attemptRounds";
 import { summarizeProgress } from "../quiz/navigation";
 import type { StudyAttempt } from "../types/studyAttempt";
+
+// 탭(파일+탭)마다 회차를 센다. 기록 id는 전체에서 유일하므로 하나의 Map으로 합친다.
+function computeAllRounds(attempts: StudyAttempt[]): Map<string, RoundInfo> {
+  const tabs = new Map(attempts.map((a) => [`${a.spreadsheetId}\u0000${a.sheetTabId}`, a]));
+  const all = new Map<string, RoundInfo>();
+  for (const a of tabs.values()) {
+    computeRounds(attempts, a.spreadsheetId, a.sheetTabId).forEach((info, id) => all.set(id, info));
+  }
+  return all;
+}
+
+function roundLabel(attempt: StudyAttempt, rounds: Map<string, RoundInfo>): string {
+  if (attempt.retryOf) {
+    return `오답 다시 풀기 ${attempt.questionSnapshot?.length ?? attempt.progress.length}문항`;
+  }
+  // 오답 풀이가 아닌 기록은 computeAllRounds가 모두 번호를 매긴다.
+  return `${rounds.get(attempt.id)!.round}회차`;
+}
 
 export default function HistoryPage() {
   const { googleUserId } = useAuth();
@@ -80,6 +99,8 @@ export default function HistoryPage() {
     );
   }
 
+  const rounds = computeAllRounds(attempts);
+
   const handleDelete = async (id: string) => {
     const isLatest = beginRequest();
     setDeleteError(null);
@@ -107,23 +128,29 @@ export default function HistoryPage() {
             {attempts.map((attempt) => {
               const summary = summarizeProgress(attempt.progress);
               const isSubmitted = Boolean(attempt.result);
-              const name = `${attempt.certificationFolderName} ${attempt.sheetTabName}`;
+              const title = attemptTitle(attempt).display;
+              const round = roundLabel(attempt, rounds);
+              // 같은 탭의 여러 기록이 같은 이름이 되지 않도록 날짜와 시각까지 넣는다.
+              const name = `${title} · ${round} ${formatIsoDateTime(attempt.updatedAt)}`;
               return (
                 <li key={attempt.id} className="min-w-0 list-none">
                   <Card>
                     <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <div title={`${attempt.certificationFolderName} · ${attempt.sheetTabName}`}>
+                        <div title={title}>
                           <Text weight="semibold" maxLines={1} display="block">
-                            {attempt.certificationFolderName} · {attempt.sheetTabName}
+                            {title}
                           </Text>
                         </div>
+                        {/* 제목은 한 줄로 잘리므로 회차는 둘째 줄에 둔다. */}
                         <Text type="supporting" as="div">
+                          {round}
+                          {" · "}
                           {isSubmitted
                             ? `제출완료 · ${attempt.result!.scorePercent}%`
                             : `진행 중 · ${summary.answered}/${summary.total}`}
                           {" · "}
-                          {formatIsoDate(attempt.updatedAt)}
+                          {formatIsoDateTime(attempt.updatedAt)}
                         </Text>
                       </div>
                       <div className="flex flex-shrink-0 gap-2">

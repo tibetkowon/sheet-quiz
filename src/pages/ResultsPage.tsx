@@ -12,8 +12,17 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { getAttempt } from "../storage/attemptRepo";
 import { computeStudyResult, gradeAttempt } from "../quiz/grading";
-import { buildResultJson, buildResultMarkdown, downloadTextFile } from "../quiz/export";
+import {
+  buildResultJson,
+  buildResultMarkdown,
+  downloadTextFile,
+  resultFileName,
+} from "../quiz/export";
+import { attemptTitle, listSubmittedRounds, roundResultsFor } from "../quiz/attemptRounds";
+import { useTabAttempts } from "../quiz/useTabAttempts";
 import { QuestionReview } from "../components/QuestionReview";
+import { RetryWrongButton } from "../components/RetryWrongButton";
+import { RoundComparison } from "../components/RoundComparison";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingIndicator } from "../components/LoadingIndicator";
 import { ProgressBar } from "../components/ProgressBar";
@@ -113,19 +122,36 @@ function ResultsPageContent({
   const [filter, setFilter] = useState<ResultFilter>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  const tab = useTabAttempts(attempt);
+  const isTabReady = tab.status === "ready";
+  // 회차를 알기 전에 내려받으면 회차와 비교가 빠진 파일이 된다.
+  const isTabLoading = tab.status === "loading";
+  const otherAttempts = tab.attempts.filter((a) => a.id !== attempt.id);
+  // 다른 기록을 읽지 못했으면 회차를 알 수 없으므로 이 결과만으로 보여주고 내보낸다.
+  const rounds = isTabReady
+    ? listSubmittedRounds([...otherAttempts, attempt], attempt.spreadsheetId, attempt.sheetTabId)
+    : [];
+  const round = attempt.retryOf ? undefined : rounds.find((r) => r.attempt.id === attempt.id)?.round;
+  const subtitle = [
+    attemptTitle(attempt).display,
+    attempt.retryOf ? `오답 다시 풀기 ${questions.length}문항` : round ? `${round}회차` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const result = computeStudyResult(questions, attempt.progress);
   const downloadMarkdown = () => {
     downloadTextFile(
-      `${attempt.sheetTabName}-result.md`,
-      buildResultMarkdown(attempt, questions),
+      resultFileName(attempt, round, "md"),
+      buildResultMarkdown(attempt, questions, rounds),
       "text/markdown",
     );
   };
 
   const downloadJson = () => {
     downloadTextFile(
-      `${attempt.sheetTabName}-result.json`,
-      buildResultJson(attempt, questions),
+      resultFileName(attempt, round, "json"),
+      buildResultJson(attempt, questions, rounds),
       "application/json",
     );
   };
@@ -133,6 +159,7 @@ function ResultsPageContent({
   const progressByQuestionId = new Map(attempt.progress.map((p) => [p.questionId, p]));
   const grades = gradeAttempt(questions, attempt.progress);
   const gradeByQuestionId = new Map(grades.map((g) => [g.questionId, g]));
+  const otherRounds = rounds.filter((r) => r.attempt.id !== attempt.id);
   const flaggedCount = attempt.progress.filter((p) => p.reviewMarked).length;
 
   const rows = questions.filter((question) => {
@@ -152,7 +179,7 @@ function ResultsPageContent({
         <VStack gap={1}>
           <Heading level={1}>풀이 결과</Heading>
           <Text color="secondary" as="p">
-            {attempt.spreadsheetName} · {attempt.sheetTabName}
+            {subtitle}
           </Text>
         </VStack>
 
@@ -161,6 +188,22 @@ function ResultsPageContent({
           <StatTile label="정답 / 전체" value={`${result.correctCount}/${questions.length}`} />
           <StatTile label="다시 볼 문제" value={flaggedCount} variant="red" />
         </div>
+
+        {tab.status === "error" && (
+          <ErrorBanner
+            message="다른 회차 기록을 불러오지 못했습니다. 현재 결과는 그대로 볼 수 있습니다."
+            onRetry={tab.reload}
+          />
+        )}
+        {attempt.retryOf ? (
+          <Link href={`/results/${attempt.retryOf}`}>원본 결과 보기</Link>
+        ) : (
+          <RoundComparison
+            rounds={rounds}
+            currentId={attempt.id}
+            currentFingerprint={attempt.questionSetFingerprint}
+          />
+        )}
 
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <StatBars
@@ -182,9 +225,15 @@ function ResultsPageContent({
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Button label="Markdown 다운로드" onClick={downloadMarkdown} />
-          <Button label="JSON 다운로드" onClick={downloadJson} />
+          <Button label="Markdown 다운로드" isDisabled={isTabLoading} onClick={downloadMarkdown} />
+          <Button label="JSON 다운로드" isDisabled={isTabLoading} onClick={downloadJson} />
         </div>
+        <RetryWrongButton
+          attempt={attempt}
+          questions={questions}
+          otherAttempts={otherAttempts}
+          isReady={isTabReady}
+        />
 
         <div className="flex flex-wrap gap-2">
           {FILTERS.map((f) => (
@@ -230,7 +279,10 @@ function ResultsPageContent({
                 >
                   {/* 접힌 문제의 상세는 DOM에 두지 않는다(문제가 많은 시트에서 화면이 무거워지지 않도록). */}
                   {expandedId === question.id && (
-                    <QuestionReview question={question} grade={grade} />
+                    <>
+                      <QuestionReview question={question} grade={grade} />
+                      <OtherRounds results={roundResultsFor(question.id, otherRounds)} />
+                    </>
                   )}
                 </Collapsible>
               </Card>
@@ -239,6 +291,22 @@ function ResultsPageContent({
         </VStack>
       </VStack>
     </PageContainer>
+  );
+}
+
+function OtherRounds({ results }: { results: ReturnType<typeof roundResultsFor> }) {
+  if (results.length === 0) return null;
+  return (
+    <VStack gap={1} paddingBlockStart={3}>
+      <Text weight="semibold" as="div" display="block">
+        다른 회차
+      </Text>
+      {results.map((r) => (
+        <Text key={r.round} as="p" display="block">
+          {`${r.round}회차 ${r.label}${r.selected.length > 0 ? `(${r.selected.join(", ")})` : ""}`}
+        </Text>
+      ))}
+    </VStack>
   );
 }
 

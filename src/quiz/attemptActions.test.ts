@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkAnswer,
+  createNewAttempt,
   markFirstViewed,
   markHeld,
   moveToIndex,
@@ -342,5 +343,72 @@ describe("refreshExplanations", () => {
   it("스냅샷이 없으면 같은 객체를 돌려줍니다", () => {
     const attempt = makeAttempt();
     expect(refreshExplanations(attempt, [makeSnapshotQuestion("q1")])).toBe(attempt);
+  });
+});
+
+describe("createNewAttempt", () => {
+  const questions = [makeSnapshotQuestion("q2", { questionNumber: 2 })];
+  const submitted = (): StudyAttempt => ({
+    ...makeAttempt(),
+    id: "user-1:sheet-1:0:fp-1",
+    questionSnapshot: [makeSnapshotQuestion("q1"), makeSnapshotQuestion("q2", { questionNumber: 2 })],
+    submittedAt: "2026-09-05T00:00:00.000Z",
+    result: {
+      scorePercent: 50,
+      correctCount: 1,
+      incorrectCount: 1,
+      unansweredCount: 0,
+      categoryStats: [],
+      difficultyStats: [],
+    },
+    lastViewedQuestionId: "q2",
+    lastViewedIndex: 1,
+    progress: [
+      { questionId: "q1", selectedAnswers: ["A"], status: "ANSWERED", reviewMarked: true, personalMemo: "메모", checkedAt: "2026-09-05T00:00:00.000Z", updatedAt: "2026-09-05T00:00:00.000Z" },
+      { questionId: "q2", selectedAnswers: ["B"], status: "ANSWERED", reviewMarked: false, updatedAt: "2026-09-05T00:00:00.000Z" },
+    ],
+  });
+
+  it("1회차 ID에 시각을 붙인 새 ID를 만들고 원본 객체는 바꾸지 않는다", () => {
+    const source = submitted();
+    const before = structuredClone(source);
+    const next = createNewAttempt(source, source.questionSnapshot!);
+    expect(next.id).toMatch(/^user-1:sheet-1:0:fp-1:\d+$/);
+    expect(next.id).not.toBe(source.id);
+    expect(source).toEqual(before);
+  });
+
+  it("접미사가 붙은 원본에서도 기본 ID에 시각만 하나 붙인다", () => {
+    const source = { ...submitted(), id: "user-1:sheet-1:0:fp-1:1700000000000" };
+    expect(createNewAttempt(source, source.questionSnapshot!).id).toMatch(
+      /^user-1:sheet-1:0:fp-1:\d+$/,
+    );
+  });
+
+  it("답·확인·결과·제출 시각·메모를 새로 시작한다", () => {
+    const source = submitted();
+    const next = createNewAttempt(source, source.questionSnapshot!);
+    expect(next.result).toBeUndefined();
+    expect(next.submittedAt).toBeUndefined();
+    expect(next.lastViewedQuestionId).toBeUndefined();
+    expect(next.lastViewedIndex).toBe(0);
+    expect(next.startedAt).not.toBe(source.startedAt);
+    for (const p of next.progress) {
+      expect(p).toMatchObject({ selectedAnswers: [], status: "UNSEEN", reviewMarked: false });
+      expect(p.checkedAt).toBeUndefined();
+      expect(p.personalMemo).toBeUndefined();
+    }
+  });
+
+  it("스냅샷과 진행 상태를 넘긴 문제에 맞춘다", () => {
+    const next = createNewAttempt(submitted(), questions);
+    expect(next.questionSnapshot).toEqual(questions);
+    expect(next.progress.map((p) => p.questionId)).toEqual(["q2"]);
+  });
+
+  it("전체 회차에는 retryOf가 없고 오답 풀이에는 원본 id가 들어간다", () => {
+    const source = { ...submitted(), retryOf: "other" };
+    expect(createNewAttempt(source, questions).retryOf).toBeUndefined();
+    expect(createNewAttempt(source, questions, { retry: true }).retryOf).toBe(source.id);
   });
 });

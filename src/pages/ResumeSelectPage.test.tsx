@@ -1,5 +1,5 @@
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as attemptRepo from "../storage/attemptRepo";
@@ -7,7 +7,7 @@ import { getAttempt, saveAttempt } from "../storage/attemptRepo";
 import type { StudyAttempt } from "../types/studyAttempt";
 import type { Question } from "../types/question";
 import ResumeSelectPage from "./ResumeSelectPage";
-import { selectSingleAnswer, submitAttempt } from "../quiz/attemptActions";
+import { submitAttempt } from "../quiz/attemptActions";
 
 function makeAttempt(): StudyAttempt {
   return {
@@ -111,8 +111,7 @@ describe("ResumeSelectPage", () => {
     expect(reset?.lastViewedIndex).toBe(0);
   });
 
-  it("제출된 Sheet를 재시작한 뒤 자동저장과 최초 제출이 정상 동작합니다", async () => {
-    const original = makeAttempt();
+  describe("제출본", () => {
     const result = {
       scorePercent: 50,
       correctCount: 1,
@@ -121,34 +120,111 @@ describe("ResumeSelectPage", () => {
       categoryStats: [],
       difficultyStats: [],
     };
-    const submitted = submitAttempt(original, result);
-    await saveAttempt(original);
-    await saveAttempt(submitted);
-    expect(await getAttempt(original.id)).toEqual(submitted);
-    renderResume(original.id);
+    const submittedAttempt = () => submitAttempt(makeAttempt(), result);
+
+    function renderWithResults(id: string) {
+      return render(
+        <MemoryRouter initialEntries={[`/quiz/${id}/resume`]}>
+          <Routes>
+            <Route path="/quiz/:attemptId/resume" element={<ResumeSelectPage />} />
+            <Route path="/quiz/:attemptId" element={<QuizProbe />} />
+            <Route path="/results/:attemptId" element={<div>결과 화면</div>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    function QuizProbe() {
+      const { attemptId } = useParams();
+      return <div>새 퀴즈 {attemptId}</div>;
+    }
+
+    it("결과 보기와 새 회차로 풀기만 보여주고 이어서 풀기는 숨깁니다", async () => {
+      await saveAttempt(submittedAttempt());
+      renderWithResults("attempt-1");
+
+      expect(await screen.findByRole("button", { name: "새 회차로 풀기" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "이미 제출한 시험입니다" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "이어서 풀기" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "결과 보기" }));
+      expect(await screen.findByText("결과 화면")).toBeInTheDocument();
+    });
+
+    it("새 회차로 풀기는 새 문서를 만들고 이전 문서는 그대로 둡니다", async () => {
+      const original = submittedAttempt();
+      await saveAttempt(original);
+      renderWithResults("attempt-1");
+
+      await userEvent.click(await screen.findByRole("button", { name: "새 회차로 풀기" }));
+
+      const heading = await screen.findByText(/^새 퀴즈 /);
+      const newId = heading.textContent!.replace("새 퀴즈 ", "");
+      expect(newId).toMatch(/^user-1:sheet-1:0:fp-1:\d+$/);
+      expect(await getAttempt("attempt-1")).toEqual(original);
+      const created = await getAttempt(newId);
+      expect(created?.result).toBeUndefined();
+      expect(created?.progress.every((p) => p.status === "UNSEEN")).toBe(true);
+    });
+
+    it("두 번 눌러도 문서는 하나만 생깁니다", async () => {
+      await saveAttempt(submittedAttempt());
+      const save = vi.spyOn(attemptRepo, "saveAttempt");
+      renderWithResults("attempt-1");
+
+      const button = await screen.findByRole("button", { name: "새 회차로 풀기" });
+      await act(async () => {
+        button.click();
+        button.click();
+      });
+
+      await screen.findByText(/^새 퀴즈 /);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it("제출된 오답 풀이에는 새 회차로 풀기를 보여주지 않습니다", async () => {
+      await saveAttempt({ ...submittedAttempt(), retryOf: "origin" });
+      renderWithResults("attempt-1");
+
+      expect(await screen.findByRole("button", { name: "결과 보기" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "새 회차로 풀기" })).not.toBeInTheDocument();
+    });
+
+    it("저장이 실패하면 오류를 보여주고 버튼을 되살립니다", async () => {
+      await saveAttempt(submittedAttempt());
+      vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValueOnce(new Error("저장 실패"));
+      renderWithResults("attempt-1");
+
+      await userEvent.click(await screen.findByRole("button", { name: "새 회차로 풀기" }));
+
+      const message = await screen.findByText("저장 실패");
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "새 회차로 풀기" })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+  });
+
+  it("진행 중 기록의 처음부터 다시 풀기가 실패하면 오류를 보여주고 버튼을 되살립니다", async () => {
+    await saveAttempt(makeAttempt());
+    vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValueOnce(new Error("저장 실패"));
+    renderResume("attempt-1");
 
     await userEvent.click(await screen.findByRole("button", { name: "처음부터 다시 풀기" }));
 
-    await screen.findByText("퀴즈 화면");
-    const reset = await getAttempt(original.id);
-    expect(reset).toBeDefined();
-    expect(reset?.result).toBeUndefined();
-    expect(reset?.submittedAt).toBeUndefined();
-    expect(reset?.lastViewedIndex).toBe(0);
-    expect(reset?.questionSnapshot).toEqual(original.questionSnapshot);
-    expect(
-      reset?.progress.every(
-        (p) => p.status === "UNSEEN" && p.selectedAnswers.length === 0 && !p.reviewMarked,
-      ),
-    ).toBe(true);
+    const message = await screen.findByText("저장 실패");
+    expect(message.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "처음부터 다시 풀기" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 
-    const answered = selectSingleAnswer(reset!, "q1", "B");
-    await saveAttempt(answered);
-    expect(await getAttempt(original.id)).toEqual(answered);
-    const resubmitted = submitAttempt(answered, result);
-    await saveAttempt(resubmitted);
-    await saveAttempt(answered);
-    expect(await getAttempt(original.id)).toEqual(resubmitted);
+  it("탭 이름이 기본값이면 제목에 붙이지 않습니다", async () => {
+    await saveAttempt({ ...makeAttempt(), sheetTabName: "시트1" });
+    renderResume("attempt-1");
+
+    expect(await screen.findByText("AWS · 실전 모의고사 1")).toBeInTheDocument();
   });
 
   it("읽기에 실패하면 오류와 다시 시도 버튼을 보여주고 다시 시도하면 불러옵니다", async () => {

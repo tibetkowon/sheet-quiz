@@ -1,5 +1,5 @@
 // src/pages/QuizPage.test.tsx
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useNavigationType } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -490,4 +490,27 @@ describe("QuizPage", () => {
       });
     },
   );
+
+  it("제출본으로 직접 들어오면 저장 없이 결과 화면으로 replace 이동합니다", async () => {
+    await saveAttempt({
+      ...makeAttempt([makeQuestion("q1", 1)]),
+      submittedAt: "2026-09-06T00:00:00.000Z",
+    });
+    const save = vi.spyOn(attemptRepo, "saveAttempt");
+    render(
+      <MemoryRouter initialEntries={[`/quiz/attempt-1`]}>
+        <Routes>
+          <Route path="/quiz/:attemptId" element={<QuizPage />} />
+          <Route path="/results/:attemptId" element={<NavTypeProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("결과 화면 REPLACE")).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+  });
 });
+
+function NavTypeProbe() {
+  return <div>결과 화면 {useNavigationType()}</div>;
+}

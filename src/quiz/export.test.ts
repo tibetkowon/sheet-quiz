@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildResultJson, buildResultMarkdown } from "./export";
+import { buildResultJson, buildResultMarkdown, resultFileName } from "./export";
+import { listSubmittedRounds } from "./attemptRounds";
 import type { Question } from "../types/question";
 import type { StudyAttempt } from "../types/studyAttempt";
 
@@ -115,6 +116,11 @@ describe("buildResultJson", () => {
       correctAnswers: ["A"],
       isCorrect: false,
       explanation: text,
+      options: [
+        { key: "A", text: "EC2", explanation: null },
+        { key: "B", text: "S3", explanation: null },
+      ],
+      keyPoints: [],
     }]);
     expect(parsed.result.unansweredCount).toBe(1);
   });
@@ -144,5 +150,118 @@ describe("buildResultJson", () => {
       questionNumber: 2,
       isCorrect: false,
     });
+  });
+});
+
+const rich: Question = {
+  ...questions[1],
+  explanation: "문제 이해: 첫 줄\n조건 분석: 둘째 줄",
+  options: [
+    { key: "A", text: "EBS", explanation: "블록 스토리지다" },
+    { key: "B", text: "S3", explanation: "객체 스토리지가 정답이다" },
+  ],
+  keyPoints: ["객체 저장 ➡️ S3"],
+  relatedTopics: ["S3: 스토리지 클래스"],
+  sourceUrl: "https://example.com/s3",
+};
+
+function answered(id: string, picks: [string, string], at: string, extra: Partial<StudyAttempt> = {}) {
+  return makeAttempt({
+    id,
+    submittedAt: at,
+    updatedAt: at,
+    sheetTabName: "시트1",
+    progress: [
+      { questionId: "q1", selectedAnswers: [picks[0]], status: "ANSWERED", reviewMarked: false, updatedAt: at },
+      { questionId: "q2", selectedAnswers: [picks[1]], status: "ANSWERED", reviewMarked: false, updatedAt: at },
+    ],
+    questionSnapshot: [questions[0], rich],
+    ...extra,
+  });
+}
+
+describe("회차가 있는 내보내기", () => {
+  const first = answered("a", ["B", "A"], "2026-12-07T10:00:00");
+  const second = answered("b", ["A", "A"], "2026-12-14T10:00:00");
+  const third = answered("c", ["A", "B"], "2026-12-21T10:00:00");
+  const rounds = listSubmittedRounds([third, first, second], "sheet-1", "0");
+  const md = buildResultMarkdown(second, second.questionSnapshot!, rounds);
+
+  it("제목에 회차를 넣고 이 회차까지의 제출본만 비교한다", () => {
+    expect(md).toContain("# AWS · 실전 모의고사 1 · 2회차");
+    expect(md).toContain("## 회차 비교");
+    expect(md).toContain("- 1회차 · 2026-12-07 · 0% (0/2)");
+    expect(md).toContain("- 2회차 · 2026-12-14 · 50% (1/2) ← 이 파일");
+    expect(md).not.toContain("3회차");
+  });
+
+  it("내 선택과 정답을 따로 쓰고 이전 회차 결과를 보여준다", () => {
+    expect(md).toContain("- 내 선택: A · 정답: B");
+    expect(md).toContain("- 이전 회차: 1회차 오답(A)");
+    expect(md).toContain("- 이전 회차: 1회차 오답(B)");
+  });
+
+  it("화면과 같은 구역 제목으로 쓰고 해설의 줄바꿈을 유지한다", () => {
+    expect(md).toContain("#### 해설\n문제 이해: 첫 줄\n\n조건 분석: 둘째 줄");
+    expect(md).toContain("B. 객체 스토리지가 정답이다");
+    expect(md).toContain("#### 오답 분석\n- A가 오답인 이유: 블록 스토리지다");
+    expect(md).toContain("#### 시험 정답 공식\n1. 객체 저장 ➡️ S3");
+    expect(md).toContain("#### 추가 학습 키워드\n- S3: 스토리지 클래스");
+    expect(md).toContain("https://example.com/s3");
+  });
+
+  it("빈 구역은 제목도 쓰지 않는다", () => {
+    expect(md.match(/#### 시험 정답 공식/g)).toHaveLength(1);
+    expect(md.match(/#### 오답 분석/g)).toHaveLength(1);
+  });
+
+  it("1회차뿐이면 회차 비교와 이전 회차 줄이 없다", () => {
+    const only = buildResultMarkdown(first, first.questionSnapshot!, listSubmittedRounds([first], "sheet-1", "0"));
+    expect(only).toContain("# AWS · 실전 모의고사 1 · 1회차");
+    expect(only).not.toContain("## 회차 비교");
+    expect(only).not.toContain("이전 회차");
+  });
+
+  it("이전 회차를 읽지 못하면(rounds 없음) 이 회차만으로 내보낸다", () => {
+    const alone = buildResultMarkdown(second, second.questionSnapshot!);
+    expect(alone).toContain("# AWS · 실전 모의고사 1\n");
+    expect(alone).not.toContain("회차 비교");
+    expect(alone).toContain("점수: 50% (1/2)");
+  });
+
+  it("오답 다시 풀기는 회차 비교 없이 오답 다시 풀기로 표시한다", () => {
+    const retry = answered("r", ["A", "A"], "2026-12-15T10:00:00", { retryOf: "a" });
+    const text = buildResultMarkdown(retry, retry.questionSnapshot!, rounds);
+    expect(text).toContain("# AWS · 실전 모의고사 1 · 오답 다시 풀기 2문항");
+    expect(text).not.toContain("회차 비교");
+    expect(text).not.toContain("이전 회차");
+  });
+
+  it("JSON에 round, retryOf, 보기 해설, keyPoints를 넣는다", () => {
+    const parsed = JSON.parse(buildResultJson(second, second.questionSnapshot!, rounds));
+    expect(parsed.round).toBe(2);
+    expect(parsed.retryOf).toBeNull();
+    expect(parsed.questions[1].keyPoints).toEqual(["객체 저장 ➡️ S3"]);
+    expect(parsed.questions[1].options[0]).toEqual({ key: "A", text: "EBS", explanation: "블록 스토리지다" });
+    expect(parsed.result.scorePercent).toBe(50);
+    const retry = answered("r", ["A", "A"], "2026-12-15T10:00:00", { retryOf: "a" });
+    const retryJson = JSON.parse(buildResultJson(retry, retry.questionSnapshot!, rounds));
+    expect(retryJson.round).toBeNull();
+    expect(retryJson.retryOf).toBe("a");
+  });
+});
+
+describe("resultFileName", () => {
+  it("회차, 오답 다시 풀기, 회차 미상에 따라 이름을 정한다", () => {
+    const base = answered("a", ["A", "A"], "2026-12-07T10:00:00");
+    expect(resultFileName(base, 2, "md")).toBe("실전 모의고사 1-2회차-result.md");
+    expect(resultFileName(base, undefined, "json")).toBe("실전 모의고사 1-result.json");
+    const retry = { ...base, retryOf: "x" };
+    expect(resultFileName(retry, 2, "md")).toBe("실전 모의고사 1-오답다시풀기-2026-12-07-result.md");
+  });
+
+  it("파일 이름에 쓸 수 없는 문자를 바꾼다", () => {
+    const base = answered("a", ["A", "A"], "2026-12-07T10:00:00", { spreadsheetName: "A/B:C" });
+    expect(resultFileName(base, 1, "md")).toBe("A-B-C-1회차-result.md");
   });
 });

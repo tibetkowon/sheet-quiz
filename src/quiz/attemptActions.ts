@@ -1,6 +1,8 @@
 import type { StudyAttempt, StudyResult } from "../types/studyAttempt";
 import type { QuestionProgress } from "../types/progress";
 import type { Question } from "../types/question";
+import { createInitialProgress } from "../types/progress";
+import { createAttemptId } from "../sheets/fingerprint";
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -158,4 +160,33 @@ export function refreshExplanations(attempt: StudyAttempt, questions: Question[]
     return refreshQuestion(old, fresh);
   });
   return changed ? { ...attempt, questionSnapshot: refreshed } : attempt;
+}
+
+// 넘긴 문제로 새 attempt를 만든다. 오답 풀이(retry)만 retryOf에 지금 보는 attempt의 id를 남긴다.
+export function createNewAttempt(
+  source: StudyAttempt,
+  questions: Question[],
+  options: { retry?: boolean } = {},
+): StudyAttempt {
+  // 접미사가 계속 붙지 않도록 원본 id가 아니라 구성 요소로 기본 ID를 다시 만든다.
+  const baseId = createAttemptId(
+    source.googleUserId,
+    source.spreadsheetId,
+    source.sheetTabId,
+    source.questionSetFingerprint,
+  );
+  const now = nowIso();
+  return {
+    ...source,
+    id: `${baseId}:${Date.now()}`,
+    result: undefined,
+    submittedAt: undefined,
+    lastViewedQuestionId: undefined,
+    lastViewedIndex: 0,
+    startedAt: now,
+    updatedAt: now,
+    progress: questions.map((q) => createInitialProgress(q.id)),
+    questionSnapshot: questions,
+    retryOf: options.retry ? source.id : undefined,
+  };
 }
