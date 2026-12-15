@@ -469,6 +469,55 @@ describe("QuizPage", () => {
     const saved = await getAttempt("attempt-1");
     expect(saved?.progress.find((p) => p.questionId === "q1")?.selectedAnswers).toEqual(["A"]);
   });
+  it("제출 전 저장이 실패하면 풀이 화면에 남아 이유를 알리고, 다시 눌러 성공하면 배너를 지우고 이동합니다", async () => {
+    await saveAttempt(makeAttempt([makeQuestion("q1", 1)]));
+    render(
+      <MemoryRouter initialEntries={["/quiz/attempt-1"]}>
+        <Routes>
+          <Route path="/quiz/:attemptId" element={<QuizPage />} />
+          <Route path="/quiz/:attemptId/submit" element={<div>제출 확인 화면</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("문제 1");
+
+    // 자동 저장도 saveAttempt를 부르므로 한 번만 실패시키지 않고 복원할 때까지 계속 실패시킨다.
+    const save = vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValue(new Error("저장하지 못했습니다."));
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "제출하기" }));
+      const message = await screen.findByText("저장하지 못했습니다.");
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(screen.queryByText("제출 확인 화면")).toBeNull();
+      expect(screen.getByText("문제 1")).toBeInTheDocument();
+    } finally {
+      save.mockRestore();
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: "제출하기" }));
+    expect(await screen.findByText("제출 확인 화면")).toBeInTheDocument();
+    expect(screen.queryByText("저장하지 못했습니다.")).toBeNull();
+  });
+
+  it("오류 배너는 하단 고정 버튼 영역의 첫 자식이고 버튼 배치는 그대로입니다", async () => {
+    await saveAttempt(makeAttempt([makeQuestion("q1", 1)]));
+    const { container } = renderQuiz("attempt-1");
+    await screen.findByText("문제 1");
+    const save = vi.spyOn(attemptRepo, "saveAttempt").mockRejectedValue(new Error("저장하지 못했습니다."));
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "제출하기" }));
+      const bar = container.querySelector(".fixed") as HTMLElement;
+      const banner = (await screen.findByText("저장하지 못했습니다.")).closest('[role="alert"]');
+      expect(bar.firstElementChild).toContainElement(banner as HTMLElement);
+      expect(bar.firstElementChild).toHaveClass("col-span-2", "sm:w-full");
+      expect(within(bar).getAllByRole("button")).toHaveLength(5);
+      // 배너가 붙어 높아진 고정 영역에 본문 끝이 가리지 않게 여백을 늘린다.
+      expect(container.querySelector(".grid")).toHaveClass("pb-80", "sm:pb-56", "lg:pb-44");
+      expect(container.querySelector(".grid")).not.toHaveClass("pb-64");
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it.each([
     [-10, 1],
     [99, 2],

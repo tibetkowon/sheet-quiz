@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useLatestRequest } from "../app/useLatestRequest";
 import { useAuth } from "../auth/AuthContext";
@@ -22,6 +22,7 @@ export function useFolderQuestions(folderId: string | undefined) {
   const beginRequest = useLatestRequest(JSON.stringify([key, googleUserId, status]));
   const [state, setState] = useState<FolderLoadState>({ kind: "loading", progress: null });
   const [readCount, setReadCount] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(
     (signal: AbortSignal) => {
@@ -61,7 +62,11 @@ export function useFolderQuestions(folderId: string | undefined) {
     return () => controller.abort();
   }, [load, readCount]);
 
-  const retry = () => setReadCount((count) => count + 1);
+  // 누른 버튼은 loading 동안 사라지므로, 계속 남는 화면 제목으로 포커스를 옮긴다. effect로 옮기면 처음 열 때도 옮겨진다.
+  const retry = () => {
+    headingRef.current?.focus();
+    setReadCount((count) => count + 1);
+  };
   const needsReconnect = state.kind === "error" && Boolean(googleUserId) && status !== "connected";
-  return { state, retry, needsReconnect };
+  return { state, retry, needsReconnect, headingRef, hasRetried: readCount > 0 };
 }

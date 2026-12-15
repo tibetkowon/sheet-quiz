@@ -39,7 +39,12 @@ export async function saveAttempt(attempt: StudyAttempt): Promise<void> {
   }
   const ref = doc(await userRef(), "attempts", attempt.id);
   // 캐시를 먼저 읽는다: 오프라인·beforeunload flush에서 네트워크를 기다리지 않기 위해서다.
-  const snap = await getDocFromCache(ref).catch(() => getDoc(ref));
+  const snap = await getDocFromCache(ref)
+    .catch(() => getDoc(ref))
+    .catch((error: unknown) => {
+      console.error(error);
+      throw new Error("기존 기록을 확인하지 못해 저장하지 못했습니다. 연결을 확인한 뒤 다시 시도해주세요.");
+    });
   if (!shouldWriteAttempt(snap.data() as StudyAttempt | undefined, attempt)) return;
   // shortcut: 서버 응답을 기다리지 않는다(오프라인이면 setDoc이 끝나지 않음). 서버 거부는 로그만 남는다.
   // 화면의 "저장됨"은 "이 기기에 저장됨"이라는 뜻이다. 거부를 사용자에게 알려야 하면 await하고 오프라인 표시를 따로 둔다.

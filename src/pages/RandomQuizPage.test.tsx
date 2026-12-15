@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authContext from "../auth/AuthContext";
 import * as attemptRepo from "../storage/attemptRepo";
 import * as folderQuestions from "../sheets/folderQuestions";
+import { SheetsApiError } from "../sheets/sheetsClient";
 import type { Question } from "../types/question";
 import type { StudyAttempt } from "../types/studyAttempt";
 import RandomQuizPage from "./RandomQuizPage";
@@ -82,12 +83,14 @@ const fileBox = (name: string) => screen.getByRole("checkbox", { name: new RegEx
 describe("RandomQuizPage", () => {
   const markExpired = vi.fn();
   const getAccessToken = vi.fn(() => "token");
+  let authStatus: "connected" | "expired";
 
   beforeEach(() => {
+    authStatus = "connected";
     vi.spyOn(authContext, "useAuth").mockImplementation(
       () =>
         ({
-          status: "connected",
+          status: authStatus,
           googleUserId: "user-1",
           email: "u@example.com",
           error: null,
@@ -286,5 +289,51 @@ describe("RandomQuizPage", () => {
     vi.spyOn(folderQuestions, "readFolderQuestions").mockRejectedValue(new TypeError("Failed to fetch"));
     renderPage();
     expect((await screen.findByText("폴더를 읽지 못했습니다.")).closest('[role="alert"]')).not.toBeNull();
+  });
+  describe("다시 읽은 뒤 포커스", () => {
+    const skippedResult = { ...twoFiles(), skipped: [{ name: "깨진 파일", reason: "검증 오류" }] };
+    const heading = () => screen.getByRole("heading", { level: 1, name: "랜덤 풀기" });
+
+    it("다시 읽기를 누르면 제목에 포커스가 가고 읽기가 끝나도 유지된다", async () => {
+      const read = vi.spyOn(folderQuestions, "readFolderQuestions").mockResolvedValue(skippedResult);
+      renderPage();
+      await screen.findByText(/1개 파일을 제외했습니다/);
+      expect(heading()).not.toHaveFocus();
+      fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
+      expect(heading()).toHaveFocus();
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      await screen.findByText(/1개 파일을 제외했습니다/);
+      expect(heading()).toHaveFocus();
+    });
+
+    it("다시 시도를 누르면 제목에 포커스가 간다", async () => {
+      vi.spyOn(folderQuestions, "readFolderQuestions")
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue(twoFiles());
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+      expect(heading()).toHaveFocus();
+      await screen.findByText(/고른 시험의 문제 5개/);
+      expect(heading()).toHaveFocus();
+    });
+
+    it("다시 읽다가 연결이 만료되면 드라이브 다시 연결 버튼에 포커스가 간다", async () => {
+      vi.spyOn(folderQuestions, "readFolderQuestions")
+        .mockResolvedValueOnce(skippedResult)
+        .mockImplementation(() => {
+          authStatus = "expired";
+          return Promise.reject(new SheetsApiError(401, "x"));
+        });
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 읽기" }));
+      expect(await screen.findByRole("button", { name: "드라이브 다시 연결" })).toHaveFocus();
+    });
+
+    it("처음부터 만료된 경우에는 포커스를 옮기지 않는다", async () => {
+      authStatus = "expired";
+      vi.spyOn(folderQuestions, "readFolderQuestions").mockRejectedValue(new SheetsApiError(401, "x"));
+      renderPage();
+      expect(await screen.findByRole("button", { name: "드라이브 다시 연결" })).not.toHaveFocus();
+    });
   });
 });

@@ -201,7 +201,7 @@ export default function RandomQuizPage() {
   const { googleUserId } = useAuth();
   // 폴더 화면이 넘긴 이름. 새로고침해도 history state에 남고, 주소로 직접 열면 없다.
   const folderName = (useLocation().state as { folderName?: string } | null)?.folderName ?? "";
-  const { state, retry, needsReconnect } = useFolderQuestions(folderId);
+  const { state, retry, needsReconnect, headingRef, hasRetried } = useFolderQuestions(folderId);
   const [history, setHistory] = useState<History>({ kind: "loading" });
   const beginHistoryRequest = useLatestRequest(googleUserId);
 
@@ -218,7 +218,7 @@ export default function RandomQuizPage() {
       });
   }, [googleUserId, beginHistoryRequest]);
 
-  if (needsReconnect) return <DriveReconnectNotice />;
+  if (needsReconnect) return <DriveReconnectNotice autoFocus={hasRetried} />;
 
   const resumable =
     history.kind === "ready" && folderId ? findResumable(history.attempts, folderId) : undefined;
@@ -230,7 +230,7 @@ export default function RandomQuizPage() {
         <div>
           <Button label="뒤로 가기" variant="ghost" size="sm" onClick={() => navigate(-1)} />
         </div>
-        <Heading level={1}>랜덤 풀기</Heading>
+        <Heading level={1} ref={headingRef} tabIndex={-1}>랜덤 풀기</Heading>
         {resumable && <ResumeCard attempt={resumable} />}
         {state.kind === "loading" && <LoadingProgress progress={state.progress} />}
         {state.kind === "error" && <ErrorBanner message={state.message} onRetry={retry} />}

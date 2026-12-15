@@ -76,9 +76,9 @@ function TakeawayList({ result }: { result: FolderQuestions }) {
 export default function FolderTakeawaysPage() {
   const { folderId } = useParams<{ folderId: string }>();
   const navigate = useNavigate();
-  const { state, retry, needsReconnect } = useFolderQuestions(folderId);
+  const { state, retry, needsReconnect, headingRef, hasRetried } = useFolderQuestions(folderId);
 
-  if (needsReconnect) return <DriveReconnectNotice />;
+  if (needsReconnect) return <DriveReconnectNotice autoFocus={hasRetried} />;
 
   const skipped = state.kind === "done" ? state.result.skipped : [];
 
@@ -86,7 +86,7 @@ export default function FolderTakeawaysPage() {
     <PageContainer maxWidth="42rem" className="break-keep [overflow-wrap:anywhere]">
       <VStack gap={4} align="start">
         <Button label="뒤로 가기" variant="ghost" size="sm" onClick={() => navigate(-1)} />
-        <Heading level={1}>시험 정답 공식</Heading>
+        <Heading level={1} ref={headingRef} tabIndex={-1}>시험 정답 공식</Heading>
         {state.kind === "loading" && <LoadingProgress progress={state.progress} />}
         {state.kind === "error" && <ErrorBanner message={state.message} onRetry={retry} />}
         {state.kind === "done" && (

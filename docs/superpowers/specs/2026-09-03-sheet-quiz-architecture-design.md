@@ -288,7 +288,7 @@ users/{firebaseUid}/topFolder/{googleUserId}   TopFolderSelection
   뺀다(`computeRounds`가 건너뛰고, 기록 화면은 회차 없이 표시하며, 이어 풀기 화면은
   '새 회차로 풀기'를 숨긴다). '안 푼 문제'는 `checkedAt`이 있거나 제출한 기록에서 답을 고른 문제를
   푼 것으로 보고 나머지를 말한다(오답 다시 풀기와 랜덤 풀기 포함). 랜덤 풀기 기록의 해설은 만든
-  시점 그대로이고 갱신하지 않는다. 내려받는 파일 이름에는 제출 날짜와 시각이 붙는다.
+  시점 그대로이고 갱신하지 않는다. 내려받는 파일 이름에는 제출 날짜와 시각(초까지, `2026-12-14-090500`)이 붙는다.
 - 충돌: 문서 단위 last write wins. 단, 이미 제출된 문서를 제출 전 상태로 덮어쓰지
   않는다. 기기마다 시계가 달라 `updatedAt`은
   비교하지 않는다. 두 기기에서 같은 attempt를 동시에 풀면 늦게 저장한 쪽이 이긴다.
@@ -316,7 +316,7 @@ users/{firebaseUid}/topFolder/{googleUserId}   TopFolderSelection
 attempt(`retryOf` = 보고 있는 attempt id)로 만든다. 같은 원본의 진행 중 오답 풀이가
 있으면 새로 만들지 않고 이어 간다. 오답 풀이는 회차에 세지 않고 회차 비교에도 넣지 않는다.
 결과 내보내기는 회차마다 파일 하나(`파일이름-N회차-result.md`, 오답 풀이는
-`파일이름-오답다시풀기-날짜-result.md`)이며, Markdown에는 이 회차까지의 회차 비교와 화면과
+`파일이름-오답다시풀기-날짜-시각-result.md`)이며, Markdown에는 이 회차까지의 회차 비교와 화면과
 같은 구역 이름의 해설을 넣는다. JSON에는 `round`, `retryOf`, 문제별 보기 해설과 `keyPoints`가
 더해진다.
 
