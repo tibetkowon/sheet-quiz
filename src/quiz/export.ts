@@ -1,6 +1,6 @@
 import type { Question } from "../types/question";
 import type { StudyAttempt } from "../types/studyAttempt";
-import { formatIsoDate, formatIsoDateTime } from "../app/formatDate";
+import { formatFileTimestamp, formatIsoDate } from "../app/formatDate";
 import { attemptTitle, isRandomAttempt, roundResultsFor, type RoundAttempt } from "./attemptRounds";
 import { computeStudyResult, gradeAttempt } from "./grading";
 import { REVIEW_SECTION, splitKeyword, wrongOptionTitle } from "./reviewSections";
@@ -18,10 +18,7 @@ export function resultFileName(
 ): string {
   const base = attemptTitle(attempt).fileName;
   const at = attempt.submittedAt ?? attempt.updatedAt;
-  // 랜덤 풀기는 같은 날 여러 번 풀 수 있어 시각까지 넣는다(콜론은 파일 이름에 쓸 수 없다).
-  const stamp = isRandomAttempt(attempt)
-    ? formatIsoDateTime(at).replace(" ", "-").replace(":", "")
-    : formatIsoDate(at);
+  const stamp = formatFileTimestamp(at);
   if (attempt.retryOf) return `${base}-오답다시풀기-${stamp}-result.${extension}`;
   if (isRandomAttempt(attempt)) return `${base}-${stamp}-result.${extension}`;
   return `${base}${round ? `-${round}회차` : ""}-result.${extension}`;

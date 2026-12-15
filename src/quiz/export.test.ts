@@ -257,7 +257,10 @@ describe("resultFileName", () => {
     expect(resultFileName(base, 2, "md")).toBe("실전 모의고사 1-2회차-result.md");
     expect(resultFileName(base, undefined, "json")).toBe("실전 모의고사 1-result.json");
     const retry = { ...base, retryOf: "x" };
-    expect(resultFileName(retry, 2, "md")).toBe("실전 모의고사 1-오답다시풀기-2026-12-07-result.md");
+    expect(resultFileName(retry, 2, "md")).toBe("실전 모의고사 1-오답다시풀기-2026-12-07-100000-result.md");
+    expect(resultFileName({ ...retry, submittedAt: "2026-12-07T10:00:05" }, 2, "md")).not.toBe(
+      resultFileName(retry, 2, "md"),
+    );
   });
 
   it("파일 이름에 쓸 수 없는 문자를 바꾼다", () => {
@@ -280,15 +283,15 @@ describe("랜덤 풀기 내보내기", () => {
 
   it("파일 이름에 날짜와 시각이 들어가고 콜론이 없다", () => {
     const a = resultFileName(random(), undefined, "md");
-    expect(a).toBe("랜덤 2문항-2026-12-14-0905-result.md");
-    const b = resultFileName(random({ submittedAt: "2026-12-14T21:30:00" }), undefined, "json");
+    expect(a).toBe("랜덤 2문항-2026-12-14-090500-result.md");
+    const b = resultFileName(random({ submittedAt: "2026-12-14T09:05:30" }), undefined, "json");
     expect(b).not.toBe(a.replace(".md", ".json"));
     expect(`${a}${b}`).not.toMatch(/[:/]/);
   });
 
   it("랜덤 풀기의 오답 다시 풀기도 시각을 넣는다", () => {
     expect(resultFileName(random({ retryOf: "x" }), undefined, "md")).toBe(
-      "랜덤 2문항-오답다시풀기-2026-12-14-0905-result.md",
+      "랜덤 2문항-오답다시풀기-2026-12-14-090500-result.md",
     );
   });
 

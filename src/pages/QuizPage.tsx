@@ -121,9 +121,24 @@ function QuizPageContent() {
   const navigate = useNavigate();
   const [isListOpen, setIsListOpen] = useState(false);
 
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  // 같은 문구로 다시 실패해도 배너를 새로 그려 스크린 리더가 다시 읽게 한다.
+  const [submitFailures, setSubmitFailures] = useState(0);
+  // state는 다음 렌더까지 반영되지 않아 두 번 누르면 저장이 겹친다.
+  const submittingRef = useRef(false);
+
   const goSubmit = async () => {
-    await saveAttempt(attempt);
-    navigate(`/quiz/${attempt.id}/submit`);
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitError(null);
+    try {
+      await saveAttempt(attempt);
+      navigate(`/quiz/${attempt.id}/submit`);
+    } catch (err) {
+      submittingRef.current = false;
+      setSubmitFailures((count) => count + 1);
+      setSubmitError(err instanceof Error ? err.message : "저장하지 못했습니다.");
+    }
   };
 
   const isSingle = currentQuestion.type === "SINGLE";
@@ -213,7 +228,10 @@ function QuizPageContent() {
         </div>
       </div>
 
-      <div className="mx-auto grid max-w-[1180px] grid-cols-1 gap-7 px-4 py-7 pb-64 sm:px-8 sm:pb-40 lg:grid-cols-[1fr_300px] lg:pb-28">
+      <div className={`mx-auto grid max-w-[1180px] grid-cols-1 gap-7 px-4 py-7 sm:px-8 lg:grid-cols-[1fr_300px] ${
+          // 하단 고정 영역에 오류 안내가 붙으면 그만큼 본문 끝이 가려지지 않게 여백을 늘린다.
+          submitError ? "pb-80 sm:pb-56 lg:pb-44" : "pb-64 sm:pb-40 lg:pb-28"
+        }`}>
         <div className="min-w-0 break-keep [overflow-wrap:anywhere]">
           <VStack gap={4}>
             <div className="flex flex-wrap items-center gap-2">
@@ -317,6 +335,11 @@ function QuizPageContent() {
       </Drawer>
 
       <div className="fixed inset-x-0 bottom-0 grid grid-cols-2 gap-2 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] px-4 py-3.5 sm:flex sm:flex-wrap sm:justify-center sm:gap-2.5 sm:px-8">
+        {submitError && (
+          <div className="col-span-2 sm:w-full">
+            <ErrorBanner key={submitFailures} message={submitError} />
+          </div>
+        )}
         <Button label="이전" size="lg" isDisabled={isFirst} onClick={goPrev} />
         <Button label="다음" size="lg" isDisabled={isLast} onClick={goNext} />
         <div

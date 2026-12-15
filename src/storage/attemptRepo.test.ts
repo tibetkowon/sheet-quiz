@@ -159,6 +159,22 @@ describe("attemptRepo (Firestore)", () => {
     expect(firestoreFns.setDoc).not.toHaveBeenCalled();
   });
 
+  it("캐시와 서버에서 기존 문서를 모두 읽지 못하면 한국어 안내로 실패하고 저장하지 않습니다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const original = new Error("Failed to get document because the client is offline.");
+    firestoreFns.getDocFromCache.mockRejectedValue(new Error("cache miss"));
+    firestoreFns.getDoc.mockRejectedValue(original);
+    try {
+      await expect(saveAttempt(makeAttempt())).rejects.toThrow(
+        "기존 기록을 확인하지 못해 저장하지 못했습니다. 연결을 확인한 뒤 다시 시도해주세요.",
+      );
+      expect(firestoreFns.setDoc).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith(original);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("제출된 기존 문서를 제출 전 자동저장으로 덮어쓰지 않습니다", async () => {
     firestoreFns.getDocFromCache.mockResolvedValue(snapshot(makeAttempt({ ...SUBMITTED })));
     await saveAttempt(makeAttempt({ lastViewedIndex: 4 }));

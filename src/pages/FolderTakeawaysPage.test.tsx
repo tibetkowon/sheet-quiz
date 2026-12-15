@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authContext from "../auth/AuthContext";
@@ -128,6 +128,76 @@ describe("FolderTakeawaysPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
+  describe("focus after retry", () => {
+    const skippedResult = { sheets: [], skipped: [{ name: "깨진 파일", reason: "검증 오류" }] };
+    const heading = () => screen.getByRole("heading", { level: 1, name: "시험 정답 공식" });
+
+    it("keeps focus on the heading after 다시 읽기 and when the read finishes", async () => {
+      const read = vi.spyOn(folderQuestions, "readFolderQuestions").mockResolvedValue(skippedResult);
+      renderPage();
+      await screen.findByText(/1개 파일을 제외했습니다/);
+      expect(heading()).not.toHaveFocus();
+
+      fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
+      expect(heading()).toHaveFocus();
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      await screen.findByText(/1개 파일을 제외했습니다/);
+      expect(heading()).toHaveFocus();
+    });
+
+    it("moves focus to the heading after 다시 시도", async () => {
+      vi.spyOn(folderQuestions, "readFolderQuestions")
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue({ sheets: [], skipped: [] });
+      renderPage();
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+      expect(heading()).toHaveFocus();
+      await screen.findByText(/Sheet 파일이 없습니다/);
+      expect(heading()).toHaveFocus();
+    });
+
+    it("focuses 드라이브 다시 연결 when the retry finds the connection expired", async () => {
+      vi.spyOn(folderQuestions, "readFolderQuestions")
+        .mockResolvedValueOnce(skippedResult)
+        .mockImplementationOnce(() => {
+          authState.status = "expired";
+          return Promise.reject(new SheetsApiError(401, "x"));
+        });
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 읽기" }));
+      expect(await screen.findByRole("button", { name: "드라이브 다시 연결" })).toHaveFocus();
+    });
+
+    it("does not take focus from another element when the connection expires later", async () => {
+      let rejectRead: (err: unknown) => void = () => undefined;
+      vi.spyOn(folderQuestions, "readFolderQuestions")
+        .mockResolvedValueOnce(skippedResult)
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (rejectRead = reject)));
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "다시 읽기" }));
+      const outside = document.body.appendChild(document.createElement("button"));
+      outside.focus();
+      try {
+        await act(async () => {
+          authState.status = "expired";
+          rejectRead(new SheetsApiError(401, "x"));
+        });
+        expect(await screen.findByRole("button", { name: "드라이브 다시 연결" })).not.toHaveFocus();
+        expect(outside).toHaveFocus();
+      } finally {
+        outside.remove();
+      }
+    });
+
+    it("does not move focus when the connection was already expired", async () => {
+      authState.status = "expired";
+      vi.spyOn(folderQuestions, "readFolderQuestions").mockRejectedValue(new SheetsApiError(401, "x"));
+      renderPage();
+      expect(await screen.findByRole("button", { name: "드라이브 다시 연결" })).not.toHaveFocus();
+    });
   });
 
   it("shows an empty state when the folder has no sheet files", async () => {
