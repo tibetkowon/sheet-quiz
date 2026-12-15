@@ -82,7 +82,9 @@ rules 배포를 수행합니다. 스크립트가 출력하는 나머지 수동 �
 | `pnpm lint` | ESLint 검사 |
 | `pnpm build` | `tsc -b && vite build`로 프로덕션 번들을 `dist/`에 생성 |
 | `pnpm preview` | `pnpm build`로 만든 `dist/`를 정적 서버로 구동(포트 4173) |
-| `pnpm e2e` | Playwright E2E 테스트 실행 — Firebase Emulator(auth, firestore)와 Vite(`--mode e2e`, 5199)를 자동 기동한다 |
+| `pnpm e2e` | Firestore rules 테스트와 Playwright E2E 테스트 실행 — Firebase Emulator(auth, firestore)와 Vite(`--mode e2e`, 5199)를 자동 기동한다 |
+| `pnpm format` | Prettier로 전체 파일 서식 정리 |
+| `pnpm pwa:icons` | PWA 아이콘 생성(`pwa-assets-generator`) |
 
 `pnpm e2e` 사전 요구사항: JDK 21 이상, `firebase-tools`(devDependency, 설치됨),
 포트 5199/8080/9099 비어 있음.
